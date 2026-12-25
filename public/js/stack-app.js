@@ -3553,9 +3553,16 @@
         else onAppFg();
       });
       window.addEventListener('pagehide', onAppBg);
-      window.addEventListener('blur', onAppBg);
+      window.addEventListener('blur', () => {
+        if (document.hidden) onAppBg();
+      });
       window.addEventListener('pageshow', onAppFg);
       window.addEventListener('focus', onAppFg);
+      const onTouchWake = () => {
+        if (!document.hidden && state.isPausedBackground) onAppFg();
+      };
+      window.addEventListener('touchstart', onTouchWake, { passive: true, capture: true });
+      window.addEventListener('pointerdown', onTouchWake, { passive: true, capture: true });
 
       requestAnimationFrame(frameLoop);
     } catch (err) {

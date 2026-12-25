@@ -40,23 +40,27 @@
       this.lastGlobalImpactAt = 0;
       this.activeSfxCount = 0;
       this.maxConcurrentSfx = 4;
+      this._resumeFailCount = 0;
 
-      const onGesture = () => this.unlock();
+      const onGesture = () => this.wakeFromUserGesture();
       ['pointerdown', 'touchstart', 'mousedown', 'click', 'keydown'].forEach((ev) => {
-        document.addEventListener(ev, onGesture, { passive: true, capture: true });
+        window.addEventListener(ev, onGesture, { passive: true, capture: true });
       });
       document.addEventListener('WeixinJSBridgeReady', () => {
-        this.unlock();
+        this.wakeFromUserGesture();
         this.preloadVoices();
       }, false);
 
-      // 前后台生命周期监听：彻底杜绝切后台挂起积压与回前台声音炸响
+      // 前后台生命周期监听：切后台立刻暂停，回前台复位标志位并尝试唤醒
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) this.enterBackground();
         else this.enterForeground();
       });
       window.addEventListener('pagehide', () => this.enterBackground());
-      window.addEventListener('blur', () => this.enterBackground());
+      window.addEventListener('blur', () => {
+        if (document.hidden) this.enterBackground();
+        else this.stopCurrentVoice();
+      });
       window.addEventListener('pageshow', () => {
         if (!document.hidden) this.enterForeground();
       });
@@ -70,9 +74,65 @@
       }
     }
 
+    // iOS 微信核心兜底：任意点击/触摸屏幕时强制唤醒 AudioContext 与单例 BGM
+    wakeFromUserGesture() {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        this.isBackgrounded = false;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (this.ctx && (this.ctx.state === 'closed' || (this.ctx.state !== 'running' && this._resumeFailCount >= 2))) {
+        try { this.ctx.close(); } catch (_) {}
+        this.ctx = null;
+        this.unlocked = false;
+        this._resumeFailCount = 0;
+        this.voiceDecoded.clear();
+      }
+      const ctx = this.ensureCtx();
+      if (ctx && ctx.state !== 'running') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (ctx.state === 'running') {
+                this.unlocked = true;
+                this._resumeFailCount = 0;
+              } else {
+                this._resumeFailCount++;
+              }
+            }).catch(() => {
+              this._resumeFailCount++;
+            });
+          }
+        } catch (_) {
+          this._resumeFailCount++;
+        }
+        try {
+          const buf = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch (_) {}
+      } else if (ctx && ctx.state === 'running') {
+        this.unlocked = true;
+        this._resumeFailCount = 0;
+      }
+      if (this._bgmAudio && this._bgmShouldPlay && !this.muted && !this.isBackgrounded && this._bgmAudio.paused) {
+        try {
+          const bp = this._bgmAudio.play();
+          if (bp && typeof bp.catch === 'function') bp.catch(() => {});
+        } catch (_) {}
+      }
+      this.preloadVoices();
+      this._decodePendingVoices();
+      this._unlockHtmlVoiceElements();
+      if (!AudioCtx) return;
+    }
+
     isAudioBlocked() {
-      if (this.muted || this.isBackgrounded) return true;
+      if (this.muted) return true;
       if (typeof document !== 'undefined' && document.hidden) return true;
+      if (this.isBackgrounded) return true;
       if (performance.now() < this.resumeSilenceUntil) return true;
       return false;
     }
@@ -180,32 +240,7 @@
     }
 
     unlock() {
-      const ctx = this.ensureCtx();
-      if (!ctx) return;
-      if (ctx.state !== 'running') {
-        try {
-          const p = ctx.resume();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              if (ctx.state === 'running') this.unlocked = true;
-            }).catch(() => {});
-          }
-        } catch (_) {}
-      }
-      if (!this.unlocked) {
-        try {
-          // 1-sample silent buffer unlocks iOS WKWebView / Safari / WeChat audio reliably
-          const buf = ctx.createBuffer(1, 1, 22050);
-          const src = ctx.createBufferSource();
-          src.buffer = buf;
-          src.connect(ctx.destination);
-          src.start(0);
-          if (ctx.state === 'running') this.unlocked = true;
-        } catch (_) {}
-      }
-      this.preloadVoices();
-      this._decodePendingVoices();
-      this._unlockHtmlVoiceElements();
+      this.wakeFromUserGesture();
     }
 
     _unlockHtmlVoiceElements() {

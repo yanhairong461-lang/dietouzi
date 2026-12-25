@@ -1731,6 +1731,37 @@ button.room-pill:active {
   box-shadow: 0 0 24px rgba(254, 240, 138, 0.85);
 }
 
+/* ====== 高空失重（Zero Gravity）霓虹提示条与宇宙背景微调 ====== */
+.zerog-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 15px;
+  border-radius: 999px;
+  background: linear-gradient(110deg, rgba(16, 18, 62, 0.88) 0%, rgba(56, 36, 122, 0.86) 55%, rgba(14, 52, 92, 0.88) 100%);
+  border: 1.5px solid rgba(129, 140, 248, 0.92);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 0 22px rgba(99, 102, 241, 0.52), 0 6px 18px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+}
+
+.zerog-pill.is-recover {
+  background: linear-gradient(110deg, rgba(88, 28, 135, 0.92) 0%, rgba(180, 62, 24, 0.90) 100%);
+  border-color: rgba(253, 224, 71, 0.95);
+  color: #fef08a;
+  box-shadow: 0 0 24px rgba(250, 204, 21, 0.62), 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+#stage-wrap.is-zerog {
+  background: radial-gradient(ellipse 85% 80% at 50% 42%, #13113c 0%, #07051c 58%, #02010c 100%);
+  transition: background 0.6s ease;
+}
+
 /* ====== 底部固定材质状态栏 ====== */
 .bottom-dock .material-pill {
   margin-bottom: 8px;

@@ -682,6 +682,90 @@
       src2.stop(now + dur + 0.05);
     }
 
+    // 高空失重预警：由低到高的科幻嗡鸣音效（1.0s）
+    zeroGWarningSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      sub.type = 'triangle';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.95);
+      sub.frequency.setValueAtTime(80, now);
+      sub.frequency.exponentialRampToValueAtTime(320, now + 0.95);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.095 * this.voiceDuck, now + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.0);
+      osc.connect(g);
+      sub.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      sub.start(now);
+      osc.stop(now + 1.05);
+      sub.stop(now + 1.05);
+    }
+
+    // 失重太空空灵低频环境音（3.5s）
+    zeroGAmbientSound(durationMs = 3500) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const dur = Math.max(0.8, (durationMs || 3500) / 1000);
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      const g = ctx.createGain();
+      o1.type = 'sine';
+      o2.type = 'sine';
+      o1.frequency.setValueAtTime(82, now);
+      o2.frequency.setValueAtTime(123.5, now);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(1.8, now);
+      lfoG.gain.setValueAtTime(0.022 * this.voiceDuck, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.068 * this.voiceDuck, now + 0.4);
+      g.gain.setValueAtTime(0.062 * this.voiceDuck, now + Math.max(0.45, dur - 0.5));
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      lfo.connect(lfoG);
+      lfoG.connect(g.gain);
+      o1.connect(g);
+      o2.connect(g);
+      g.connect(ctx.destination);
+      o1.start(now);
+      o2.start(now);
+      lfo.start(now);
+      o1.stop(now + dur + 0.05);
+      o2.stop(now + dur + 0.05);
+      lfo.stop(now + dur + 0.05);
+    }
+
+    // 重力即将恢复提醒音（最后 0.8s）
+    zeroGRecoverWarnSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [0, 0.22].forEach((delay, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(idx === 0 ? 880 : 660, now + delay);
+        g.gain.setValueAtTime(0.0001, now + delay);
+        g.gain.linearRampToValueAtTime(0.07 * this.voiceDuck, now + delay + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.14);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + 0.16);
+      });
+    }
+
     // 拆弹倒计时“滴滴”音效
     bombBeep(urgent = false) {
       if (this.muted) return;

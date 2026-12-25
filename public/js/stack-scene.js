@@ -1994,6 +1994,70 @@
       return this.projectWorldToScreen(rightX * 1.65, this._bestLineY, rightZ * 1.65);
     }
 
+    // ====== 高空失重（Zero Gravity）宇宙星空氛围 + 对象池星光粒子 ======
+    _ensureZeroGVisuals() {
+      if (this._zeroGInit) return;
+      this._zeroGInit = true;
+      const THREE = window.THREE;
+      this._zeroGTarget = 0;
+      this._zeroGCur = 0;
+      this._spaceBgCol = new THREE.Color(0x06041a);
+      this._origBgCol = this.scene.background ? this.scene.background.clone() : new THREE.Color(0x061028);
+      this._origFogCol = this.scene.fog ? this.scene.fog.color.clone() : null;
+
+      // 轻量级青紫边缘科幻补光（失重时平滑亮起）
+      this._zeroGRimLight = new THREE.PointLight(0x6d5cff, 0, 18, 1.5);
+      this._zeroGRimLight.position.set(2.4, 3.5, 2.2);
+      this.scene.add(this._zeroGRimLight);
+
+      // 对象池：56 颗向上缓缓漂浮的青/紫/白星光粒子
+      const N = 56;
+      const pos = new Float32Array(N * 3);
+      const col = new Float32Array(N * 3);
+      this._zeroGStarMeta = [];
+      const palette = [[0.42, 0.92, 1.0], [0.72, 0.56, 1.0], [0.95, 0.97, 1.0]];
+      for (let i = 0; i < N; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 1.2 + Math.random() * 4.4;
+        const y = Math.random() * 8.5;
+        pos[i * 3] = Math.cos(ang) * rad;
+        pos[i * 3 + 1] = y;
+        pos[i * 3 + 2] = Math.sin(ang) * rad;
+        const c = palette[i % palette.length];
+        col[i * 3] = c[0];
+        col[i * 3 + 1] = c[1];
+        col[i * 3 + 2] = c[2];
+        this._zeroGStarMeta.push({
+          x: pos[i * 3],
+          z: pos[i * 3 + 2],
+          yOff: y,
+          speed: 0.65 + Math.random() * 0.9,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      this._zeroGStarMat = new THREE.PointsMaterial({
+        size: 0.14,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: true
+      });
+      this._zeroGStars = new THREE.Points(geo, this._zeroGStarMat);
+      this._zeroGStars.frustumCulled = false;
+      this._zeroGStars.visible = false;
+      this.scene.add(this._zeroGStars);
+    }
+
+    setZeroGVisual(active) {
+      this._ensureZeroGVisuals();
+      this._zeroGTarget = active ? 1 : 0;
+    }
+
     // 侧风视听特效：半透明白色风线掠过 + 相机轻度左右摇晃后平滑回正
     _initWindStreaks() {
       const THREE = window.THREE;
@@ -2476,6 +2540,36 @@
           const ease = 1 - Math.pow(1 - rt, 3);
           this._recordRing.scale.setScalar(1.0 + ease * 2.6);
           this._recordRing.material.opacity = 0.92 * (1 - rt);
+        }
+      }
+
+      // 更新高空失重宇宙背景、青紫微光与向上漂浮星光粒子池
+      if (this._zeroGInit) {
+        this._zeroGCur += (this._zeroGTarget - this._zeroGCur) * (1 - Math.exp(-3.6 * dt));
+        if (this._zeroGCur < 0.005 && this._zeroGTarget === 0) this._zeroGCur = 0;
+        const zg = this._zeroGCur;
+        if (this.scene.fog && this._origFogCol) {
+          this.scene.fog.color.copy(this._origFogCol).lerp(this._spaceBgCol, zg * 0.85);
+        }
+        if (this._zeroGRimLight) {
+          this._zeroGRimLight.intensity = zg * 2.8;
+          this._zeroGRimLight.position.y = Math.max(2.0, this.camLookY + 1.2);
+        }
+        if (this._zeroGStars) {
+          this._zeroGStars.visible = zg > 0.02;
+          if (this._zeroGStars.visible) {
+            this._zeroGStarMat.opacity = zg * 0.88;
+            const pArr = this._zeroGStars.geometry.attributes.position.array;
+            const baseY = Math.max(0, this.camLookY - 3.6);
+            for (let i = 0; i < this._zeroGStarMeta.length; i++) {
+              const m = this._zeroGStarMeta[i];
+              m.yOff = (m.yOff + m.speed * dt) % 8.5;
+              pArr[i * 3] = m.x + Math.sin(this.time * 1.4 + m.phase) * 0.14;
+              pArr[i * 3 + 1] = baseY + m.yOff;
+              pArr[i * 3 + 2] = m.z + Math.cos(this.time * 1.2 + m.phase) * 0.14;
+            }
+            this._zeroGStars.geometry.attributes.position.needsUpdate = true;
+          }
         }
       }
 

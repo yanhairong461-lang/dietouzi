@@ -135,6 +135,8 @@
       this.onMotorFinished = options.onMotorFinished || null;
       this.onGlassCracked = options.onGlassCracked || null;
       this.onGlassShattered = options.onGlassShattered || null;
+      this.onZeroGPhase = options.onZeroGPhase || null;
+      this.onZeroGSurvived = options.onZeroGSurvived || null;
       this.fixedDt = options.fixedDt || FIXED_DT;
       this.accumulator = 0;
       this.world = null;
@@ -147,6 +149,7 @@
       this.activeShake = null; // { intensity, elapsed, duration, phase }
       this.activeWind = null;  // { dir, strength, elapsed, duration }
       this.activeMotor = null; // { entryId, elapsed, duration }
+      this.zeroG = null;       // { phase, phaseElapsed, duration, recoverDur, surviveDur, warn08Sent }
       this._idSeq = 1;
     }
 
@@ -186,6 +189,7 @@
       this.activeShake = null;
       this.activeWind = null;
       this.activeMotor = null;
+      this.zeroG = null;
       this.accumulator = 0;
     }
 
@@ -672,6 +676,7 @@
         this._updateSpring(this.fixedDt);
         this._updateLava(this.fixedDt);
         this._updateThrillDice(this.fixedDt);
+        this._updateZeroG(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -996,6 +1001,140 @@
             const hMul = 0.5 + (i / Math.max(1, n)) * 0.7;
             const amp = 0.22 * hMul * dt;
             e.body.applyImpulse({ x: wx * amp, y: 0, z: wz * amp }, true);
+          }
+        }
+      }
+    }
+
+    // ====== 高空失重（Zero Gravity）奇遇事件 ======
+    triggerZeroGravity() {
+      if (this.zeroG || this.getActiveBomb()) return false;
+      this.zeroG = {
+        phase: 'warning',
+        phaseElapsed: 0,
+        warnDur: 1.0,
+        activeDur: 3.5,
+        recoverDur: 0.3,
+        surviveDur: 1.5,
+        warn08Sent: false
+      };
+      if (typeof this.onZeroGPhase === 'function') {
+        this.onZeroGPhase('warning', { remain: 1.0 });
+      }
+      return true;
+    }
+
+    isZeroGActive() {
+      return !!(this.zeroG && (this.zeroG.phase === 'active' || this.zeroG.phase === 'recovering'));
+    }
+
+    cancelZeroGravity() {
+      if (!this.zeroG) return;
+      this.zeroG = null;
+      if (this.world) {
+        this.world.gravity = { x: 0.0, y: GRAVITY_Y, z: 0.0 };
+      }
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        if (e._savedLinDamp != null) {
+          e.body.setLinearDamping(e._savedLinDamp);
+          e._savedLinDamp = null;
+        }
+        if (e._savedAngDamp != null) {
+          e.body.setAngularDamping(e._savedAngDamp);
+          e._savedAngDamp = null;
+        }
+      }
+    }
+
+    _updateZeroG(dt) {
+      const zg = this.zeroG;
+      if (!zg) return;
+      zg.phaseElapsed += dt;
+
+      if (zg.phase === 'warning') {
+        if (zg.phaseElapsed >= zg.warnDur) {
+          zg.phase = 'active';
+          zg.phaseElapsed = 0;
+          zg.warn08Sent = false;
+          this.world.gravity = { x: 0.0, y: 0.0, z: 0.0 };
+          for (let i = 0; i < this.diceEntries.length; i++) {
+            const e = this.diceEntries[i];
+            e._savedLinDamp = e.body.linearDamping();
+            e._savedAngDamp = e.body.angularDamping();
+            e.body.setLinearDamping(0.85);
+            e.body.setAngularDamping(0.85);
+            e.body.wakeUp();
+          }
+          if (typeof this.onZeroGPhase === 'function') {
+            this.onZeroGPhase('active', { remain: zg.activeDur });
+          }
+        }
+      } else if (zg.phase === 'active') {
+        // 前 0.5 秒给予极微弱向上浮力，让已落骰子微微浮起几毫米
+        if (zg.phaseElapsed <= 0.5) {
+          const env = Math.sin((zg.phaseElapsed / 0.5) * Math.PI);
+          for (let i = 0; i < this.diceEntries.length; i++) {
+            const e = this.diceEntries[i];
+            e.body.wakeUp();
+            const lift = (0.14 + Math.min(0.18, i * 0.018)) * env * dt * e.body.mass();
+            e.body.applyImpulse({ x: 0, y: lift, z: 0 }, true);
+          }
+        }
+        // 新投入的骰子在失重期也保持高阻尼缓慢飘落
+        for (let i = 0; i < this.diceEntries.length; i++) {
+          const e = this.diceEntries[i];
+          if (e._savedLinDamp == null) {
+            e._savedLinDamp = e.body.linearDamping();
+            e._savedAngDamp = e.body.angularDamping();
+            e.body.setLinearDamping(0.85);
+            e.body.setAngularDamping(0.85);
+          }
+        }
+        const remain = Math.max(0, zg.activeDur - zg.phaseElapsed);
+        if (!zg.warn08Sent && remain <= 0.8) {
+          zg.warn08Sent = true;
+          if (typeof this.onZeroGPhase === 'function') {
+            this.onZeroGPhase('recover_soon', { remain });
+          }
+        }
+        if (zg.phaseElapsed >= zg.activeDur) {
+          zg.phase = 'recovering';
+          zg.phaseElapsed = 0;
+          // 恢复阻尼，并用 0.3 秒平滑拉回正常重力（防止单帧突变炸塔）
+          for (let i = 0; i < this.diceEntries.length; i++) {
+            const e = this.diceEntries[i];
+            if (e._savedLinDamp != null) {
+              e.body.setLinearDamping(e._savedLinDamp);
+              e._savedLinDamp = null;
+            }
+            if (e._savedAngDamp != null) {
+              e.body.setAngularDamping(e._savedAngDamp);
+              e._savedAngDamp = null;
+            }
+            e.body.wakeUp();
+          }
+          if (typeof this.onZeroGPhase === 'function') {
+            this.onZeroGPhase('recovering', { remain: zg.recoverDur });
+          }
+        }
+      } else if (zg.phase === 'recovering') {
+        const k = Math.min(1, zg.phaseElapsed / zg.recoverDur);
+        this.world.gravity = { x: 0.0, y: GRAVITY_Y * k, z: 0.0 };
+        this.wakeUpTower();
+        if (k >= 1) {
+          this.world.gravity = { x: 0.0, y: GRAVITY_Y, z: 0.0 };
+          zg.phase = 'survive_check';
+          zg.phaseElapsed = 0;
+          if (typeof this.onZeroGPhase === 'function') {
+            this.onZeroGPhase('survive_check', { remain: zg.surviveDur });
+          }
+        }
+      } else if (zg.phase === 'survive_check') {
+        if (zg.phaseElapsed >= zg.surviveDur) {
+          this.zeroG = null;
+          if (typeof this.onZeroGSurvived === 'function') {
+            this.onZeroGSurvived();
           }
         }
       }

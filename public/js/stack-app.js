@@ -237,6 +237,7 @@
     wildHistory: [],
     bonusScore: 0,
     lastBombBeepAt: 0,
+    lastZeroGLayer: -99,
     pendingWildWind: null,
     pendingForceHeavyIron: false,
     windDelayTimer: null
@@ -496,6 +497,32 @@
         } else {
           bombTag.classList.add('hidden');
         }
+      }
+    }
+
+    // 高空失重顶部倒计时霓虹提示条
+    const zgPill = $('zerog-pill');
+    if (zgPill && physics) {
+      const zg = physics.zeroG;
+      if (!zg || state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') {
+        zgPill.classList.add('hidden');
+        zgPill.classList.remove('is-recover');
+      } else if (zg.phase === 'warning') {
+        zgPill.textContent = '🌌 即将进入高空失重！';
+        zgPill.classList.remove('hidden', 'is-recover');
+      } else if (zg.phase === 'active') {
+        const rem = Math.max(0, zg.activeDur - zg.phaseElapsed);
+        if (rem <= 0.8) {
+          zgPill.textContent = `⚠️ 重力即将恢复！${rem.toFixed(1)}s`;
+          zgPill.classList.add('is-recover');
+        } else {
+          zgPill.textContent = `🌌 高空失重中 · ${rem.toFixed(1)}s`;
+          zgPill.classList.remove('is-recover');
+        }
+        zgPill.classList.remove('hidden');
+      } else {
+        zgPill.classList.add('hidden');
+        zgPill.classList.remove('is-recover');
       }
     }
   }
@@ -941,6 +968,14 @@
 
     state.hintUsed = true;
     const pose = scene3d.hideHoverAndGetReleasePose();
+    // 失重期间投放：新骰子以极慢速度向下飘落
+    if (physics.zeroG && physics.zeroG.phase === 'active') {
+      pose.linearVelocity = {
+        x: (pose.linearVelocity ? pose.linearVelocity.x : 0) * 0.35,
+        y: -0.55,
+        z: (pose.linearVelocity ? pose.linearVelocity.z : 0) * 0.35
+      };
+    }
     const tcBefore = physics.getTowerCenterXZ();
     state.roundPeakTilt = 0;
     state.roundAligned = physics.diceEntries.length === 0
@@ -995,6 +1030,10 @@
     const wasAiming = state.phase === 'AIMING';
     state.culpritId = pickCulpritId();
     state.phase = 'COLLAPSING';
+    if (physics) physics.cancelZeroGravity();
+    if (scene3d) scene3d.setZeroGVisual(false);
+    const stageEl = $('stage-wrap');
+    if (stageEl) stageEl.classList.remove('is-zerog');
     if (wasAiming && scene3d) scene3d.hideHoverAndGetReleasePose();
     state.failReason = reason || '重心失衡 · 骰塔倒塌';
     state.collapseElapsed = 0;
@@ -1099,6 +1138,10 @@
     state.stackedValues = [];
     state.wildHistory = [];
     state.bonusScore = 0;
+    state.lastZeroGLayer = -99;
+    if (scene3d) scene3d.setZeroGVisual(false);
+    const stageReset = $('stage-wrap');
+    if (stageReset) stageReset.classList.remove('is-zerog');
     state.sessionBestBaseline = state.bestLayers;
     state.recordCelebrated = false;
     state.roundPeakTilt = 0;
@@ -1256,6 +1299,18 @@
         showToast('⚡ 马达骰启动 2.5s 抗震测试！');
       }
     }
+    // 百变危楼第 8 层起：高空失重奇遇（22% 概率，间隔 >= 5 层，且场上无倒计时拆弹骰）
+    if (
+      state.gameMode === 'wild' &&
+      layers >= 8 &&
+      (layers - state.lastZeroGLayer) >= 5 &&
+      !physics.getActiveBomb() &&
+      !physics.zeroG &&
+      Math.random() < 0.22
+    ) {
+      state.lastZeroGLayer = layers;
+      physics.triggerZeroGravity();
+    }
   }
 
   /* ====== 主循环（单机/权威端物理演算，观战端插值纯渲染） ====== */
@@ -1343,8 +1398,8 @@
           }
         }
       } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0) {
-        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达）
-        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb());
+        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达/高空失重）
+        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb() || physics.zeroG);
         physics.step(dt, { keepAwake: activeSpecial });
         scene3d.syncPhysicsMeshes();
         const aimStats = physics.getAllMotionStats();
@@ -1659,6 +1714,24 @@
       } else if (data.kind === 'glass_shattered') {
         if (scene3d) scene3d.shatterGlassMesh(data.id, pos);
         window.DiceAudio.glassShatterSound();
+      } else if (data.kind === 'zerog_warn') {
+        window.DiceAudio.zeroGWarningSound();
+        showToast('🌌 即将进入高空失重！');
+      } else if (data.kind === 'zerog_active') {
+        if (scene3d) scene3d.setZeroGVisual(true);
+        const stEl = $('stage-wrap');
+        if (stEl) stEl.classList.add('is-zerog');
+        window.DiceAudio.zeroGAmbientSound(3500);
+      } else if (data.kind === 'zerog_recover_soon') {
+        window.DiceAudio.zeroGRecoverWarnSound();
+      } else if (data.kind === 'zerog_end') {
+        if (scene3d) scene3d.setZeroGVisual(false);
+        const stEl = $('stage-wrap');
+        if (stEl) stEl.classList.remove('is-zerog');
+      } else if (data.kind === 'zerog_survived') {
+        spawnPraiseFloat('ZERO-G SURVIVED +3!', 'milestone');
+        window.DiceAudio.victoryChord();
+        window.DiceAudio.playVoice('awesome');
       }
     });
 
@@ -1696,6 +1769,18 @@
           if (state.socket && state.match) {
             state.socket.emit('special_die_event', { turnSeq: state.match.turnSeq, kind: 'motor_start', id: lastDie.id });
           }
+        }
+        // 联机百变危楼第 8 层起：高空失重奇遇（22% 概率，间隔 >= 5 层，无拆弹骰）
+        if (
+          state.gameMode === 'wild' &&
+          newLayers >= 8 &&
+          (newLayers - state.lastZeroGLayer) >= 5 &&
+          !physics.getActiveBomb() &&
+          !physics.zeroG &&
+          Math.random() < 0.22
+        ) {
+          state.lastZeroGLayer = newLayers;
+          physics.triggerZeroGravity();
         }
       }
     });
@@ -2200,6 +2285,35 @@
           showToast('💥 脆弱玻璃骰碎裂塌方！');
           emitSpecial('glass_shattered', { id: entry.id, pos: pos ? [pos.x, pos.y, pos.z] : null });
         },
+        onZeroGPhase: (phase) => {
+          const stEl = $('stage-wrap');
+          if (phase === 'warning') {
+            window.DiceAudio.zeroGWarningSound();
+            emitSpecial('zerog_warn');
+          } else if (phase === 'active') {
+            if (scene3d) scene3d.setZeroGVisual(true);
+            if (stEl) stEl.classList.add('is-zerog');
+            window.DiceAudio.zeroGAmbientSound(3500);
+            emitSpecial('zerog_active');
+          } else if (phase === 'recover_soon') {
+            window.DiceAudio.zeroGRecoverWarnSound();
+            emitSpecial('zerog_recover_soon');
+          } else if (phase === 'recovering') {
+            if (scene3d) scene3d.setZeroGVisual(false);
+            if (stEl) stEl.classList.remove('is-zerog');
+            emitSpecial('zerog_end');
+          }
+        },
+        onZeroGSurvived: () => {
+          if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') return;
+          state.bonusScore += 3;
+          spawnPraiseFloat('ZERO-G SURVIVED +3!', 'milestone');
+          window.DiceAudio.victoryChord();
+          window.DiceAudio.playVoice('awesome');
+          showToast('🌌 失重生存成功！额外奖励 +3 分！');
+          emitSpecial('zerog_survived');
+          updateHudUI();
+        },
         onLavaCooled: (entry) => {
           const p = entry && entry.body ? entry.body.translation() : null;
           if (scene3d) scene3d.triggerLavaCooled(entry.id, p);
@@ -2261,6 +2375,7 @@
         getTopFaceValue: window.getTopFaceValue,
         triggerTableShake: (i, d) => physics.triggerTableShake(i, d),
         applyWind: (dir, s, d) => physics.applyWind(dir, s, d),
+        triggerZeroGravity: () => physics.triggerZeroGravity(),
         reset: resetSoloGame,
         setOverviewMode,
         isOverview: () => state.isOverview,

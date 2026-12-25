@@ -179,7 +179,7 @@ html, body {
 /* ====== 顶部中央：屏息稳定检测进度条 & 微提示 ====== */
 .top-center-stack {
   position: fixed;
-  top: calc(94px + env(safe-area-inset-top, 0px));
+  top: calc(88px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 21;
@@ -1523,7 +1523,7 @@ button.room-pill:active {
   flex: 1;
 }
 
-/* ====== 右上角独立悬浮按钮组（模式切换 + 全景预览） ====== */
+/* ====== 右上角精简全景按钮行 ====== */
 .sub-hud-row {
   position: fixed;
   top: calc(54px + env(safe-area-inset-top, 0px));
@@ -1532,7 +1532,7 @@ button.room-pill:active {
   z-index: 22;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   pointer-events: none;
 }
@@ -1541,7 +1541,6 @@ button.room-pill:active {
   pointer-events: auto;
 }
 
-.btn-mode-toggle,
 .btn-overview-toggle {
   appearance: none;
   display: inline-flex;
@@ -1564,30 +1563,8 @@ button.room-pill:active {
   transition: transform 0.16s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
 }
 
-.btn-mode-toggle:active,
 .btn-overview-toggle:active {
   transform: scale(0.94);
-}
-
-.btn-mode-toggle.is-wild {
-  color: #fff6df;
-  border-color: rgba(242, 220, 166, 0.92);
-  background: linear-gradient(180deg, rgba(230, 190, 104, 0.32) 0%, rgba(16, 42, 88, 0.88) 100%);
-  box-shadow: var(--glass-highlight), 0 0 16px rgba(240, 200, 117, 0.32), 0 6px 20px rgba(0, 0, 0, 0.42);
-}
-
-.btn-mode-toggle.is-turntable {
-  color: #e0f8ff;
-  border-color: rgba(56, 242, 255, 0.92);
-  background: linear-gradient(180deg, rgba(14, 165, 233, 0.38) 0%, rgba(30, 27, 75, 0.92) 100%);
-  box-shadow: var(--glass-highlight), 0 0 18px rgba(56, 242, 255, 0.42), 0 6px 20px rgba(0, 0, 0, 0.44);
-}
-
-.btn-mode-toggle.is-storm {
-  color: #cffafe;
-  border-color: rgba(34, 211, 238, 0.92);
-  background: linear-gradient(180deg, rgba(8, 145, 178, 0.48) 0%, rgba(12, 42, 68, 0.94) 100%);
-  box-shadow: var(--glass-highlight), 0 0 18px rgba(34, 211, 238, 0.42), 0 6px 20px rgba(0, 0, 0, 0.44);
 }
 
 .btn-overview-toggle.is-active {
@@ -1776,10 +1753,10 @@ button.room-pill:active {
   transition: background 0.6s ease;
 }
 
-/* ====== 左上角实时得分胶囊 + Perfect 连击徽章 ====== */
+/* ====== 左上角实时得分胶囊 + Perfect 连击徽章（紧贴顶部功能区下方，释放上方 3D 视野） ====== */
 .score-hud-wrap {
   position: fixed;
-  top: calc(92px + env(safe-area-inset-top, 0px));
+  top: calc(54px + env(safe-area-inset-top, 0px));
   left: 14px;
   z-index: 21;
   display: flex;

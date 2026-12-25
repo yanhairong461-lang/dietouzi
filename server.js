@@ -297,7 +297,7 @@ function pickWildDiceConfigId(history = [], nextLayer = 4) {
   }
   return candidates[candidates.length - 1].id;
 }
-function createHoverSpec(match, gameMode = 'classic') {
+function createHoverSpec(match) {
   const level = match.stackedValues.length + 1;
   const center = computeTowerTopCenter(match.towerSnapshot);
   const offR = level === 1 ? 0 : Math.min(0.16, 0.05 + (level - 2) * 0.014);
@@ -306,21 +306,17 @@ function createHoverSpec(match, gameMode = 'classic') {
   const startZ = Math.max(-2.4, Math.min(2.4, center.z + Math.sin(offA) * offR));
 
   if (!Array.isArray(match.wildHistory)) match.wildHistory = [];
+  const last1 = match.wildHistory.length ? match.wildHistory[match.wildHistory.length - 1] : null;
+  const forbidForcedIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
   let configId = 'normal';
-  if (gameMode === 'wild' || gameMode === 'turntable' || gameMode === 'storm_sea') {
-    const last1 = match.wildHistory.length ? match.wildHistory[match.wildHistory.length - 1] : null;
-    const forbidForcedIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
-    if (match.forceNextConfigId && !(forbidForcedIron && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
-      configId = match.forceNextConfigId;
-      match.forceNextConfigId = '';
-    } else {
-      match.forceNextConfigId = '';
-      configId = pickWildDiceConfigId(match.wildHistory, level);
-    }
-    match.wildHistory.push(configId);
+  if (match.forceNextConfigId && !(forbidForcedIron && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
+    configId = match.forceNextConfigId;
+    match.forceNextConfigId = '';
   } else {
     match.forceNextConfigId = '';
+    configId = pickWildDiceConfigId(match.wildHistory, level);
   }
+  match.wildHistory.push(configId);
 
   return {
     id: match.nextDieId++,
@@ -596,7 +592,7 @@ io.on('connection', (socket) => {
     const room = {
       code,
       gameId: 'dicestack',
-      gameMode: ['wild', 'turntable', 'storm_sea'].includes(payload.gameMode) ? payload.gameMode : 'classic',
+      gameMode: 'wild',
       hostToken: user.token,
       status: 'waiting',
       bestLayers: 0,
@@ -723,29 +719,6 @@ io.on('connection', (socket) => {
     const onlineCount = room.players.filter((p) => p.online).length;
     if (onlineCount < 1) return;
     startNewMatch(room, true);
-  });
-
-  socket.on('set_game_mode', (payload = {}) => {
-    const user = socketToUser.get(socket.id);
-    if (!user) return;
-    const code = tokenToRoom.get(user.token);
-    const room = code ? rooms.get(code) : null;
-    if (!room) return;
-    if (room.hostToken !== user.token) {
-      socket.emit('error_msg', { message: '只有房主可以切换游戏模式' });
-      return;
-    }
-    const nextMode = ['wild', 'turntable', 'storm_sea'].includes(payload.mode) ? payload.mode : 'classic';
-    room.gameMode = nextMode;
-    room.lastActivity = Date.now();
-    const label = nextMode === 'storm_sea' ? '怒海狂涛' : (nextMode === 'turntable' ? '魔鬼转盘' : (nextMode === 'wild' ? '百变危楼' : '经典模式'));
-    pushChat(room, { text: `🔀 房主已切换为「${label}」`, system: true });
-    io.to(room.code).emit('game_mode_changed', { gameMode: nextMode });
-    if (room.status === 'playing' || room.status === 'finished') {
-      startNewMatch(room, true);
-    } else {
-      broadcastRoomUpdate(room);
-    }
   });
 
   /* ====== 当前操作端权威（Active-Player Authority）同步通道 ====== */
@@ -937,7 +910,7 @@ io.on('connection', (socket) => {
       winnerToken: winnerSeat ? winnerSeat.token : '',
       winnerName: winnerSeat ? winnerSeat.name : '',
       reason,
-      gameMode: ['wild', 'turntable', 'storm_sea'].includes(room.gameMode) ? room.gameMode : 'classic',
+      gameMode: 'wild',
       culpritId: sanitizeText(payload.culpritId || 'normal', 20),
       layers: m.stackedValues.length,
       bestLayers: room.bestLayers || 0,

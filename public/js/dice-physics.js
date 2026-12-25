@@ -153,13 +153,6 @@
       this.activeWind = null;  // { dir, strength, elapsed, duration }
       this.activeMotor = null; // { entryId, elapsed, duration }
       this.zeroG = null;       // { phase, phaseElapsed, duration, recoverDur, surviveDur, warn08Sent }
-      this.turntableEnabled = false;
-      this.turntableAngle = 0;
-      this.turntableSpeed = 0;
-      this.turntableDir = 1;
-      this.stormDeckEnabled = false;
-      this.stormDeckElapsed = 0;
-      this.stormDeckTiltRad = 0;
       this._idSeq = 1;
     }
 
@@ -180,11 +173,11 @@
         this.world.numInternalPgsIterations = 6;
       }
 
-      // 构建桌面刚体（支持魔鬼转盘模式下的 Kinematic 平滑旋转，顶面精确位于 y = 0.0）
-      const tableBodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -0.5, 0);
+      // 构建桌面静态刚体（顶面精确位于 y = 0.0）
+      const tableBodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0);
       this.tableBody = this.world.createRigidBody(tableBodyDesc);
       const tableColDesc = RAPIER.ColliderDesc.cylinder(0.5, 10.5)
-        .setFriction(this.turntableEnabled ? 0.68 : (this.stormDeckEnabled ? 0.65 : 0.50))
+        .setFriction(0.50)
         .setRestitution(0.06)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
       if (RAPIER.CoefficientCombineRule) {
@@ -202,11 +195,6 @@
       this.activeWind = null;
       this.activeMotor = null;
       this.zeroG = null;
-      this.turntableAngle = 0;
-      this.turntableSpeed = this.turntableEnabled ? 0.25 : 0;
-      this.turntableDir = 1;
-      this.stormDeckElapsed = 0;
-      this.stormDeckTiltRad = 0;
       this.accumulator = 0;
     }
 
@@ -695,8 +683,6 @@
         this._updateThrillDice(this.fixedDt);
         this._updateZeroG(this.fixedDt);
         this._updateMagAlign(this.fixedDt);
-        this._updateTurntable(this.fixedDt);
-        this._updateStormDeck(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -1109,35 +1095,6 @@
       }
     }
 
-    // ====== 怒海狂涛（Kinematic 海盗船木质甲板摇摆底座，±5.5°，周期 5s） ======
-    setStormDeckEnabled(enabled) {
-      this.stormDeckEnabled = !!enabled;
-      this.stormDeckElapsed = 0;
-      this.stormDeckTiltRad = 0;
-      if (this.tableCollider && typeof this.tableCollider.setFriction === 'function') {
-        this.tableCollider.setFriction(this.stormDeckEnabled ? 0.65 : (this.turntableEnabled ? 0.68 : 0.50));
-      }
-      if (this.tableBody && !this.turntableEnabled) {
-        this.tableBody.setNextKinematicRotation({ x: 0, y: 0, z: 0, w: 1 });
-      }
-    }
-
-    _updateStormDeck(dt) {
-      if (!this.stormDeckEnabled || !this.tableBody) return;
-      this.stormDeckElapsed += dt;
-      const maxRad = (5.5 * Math.PI) / 180;
-      const omega = (Math.PI * 2) / 5.0; // 5 秒周期
-      const ramp = Math.min(1, this.stormDeckElapsed / 1.0);
-      this.stormDeckTiltRad = Math.sin(this.stormDeckElapsed * omega) * maxRad * ramp;
-      const halfA = this.stormDeckTiltRad * 0.5;
-      this.tableBody.setNextKinematicRotation({
-        x: 0,
-        y: 0,
-        z: Math.sin(halfA),
-        w: Math.cos(halfA)
-      });
-    }
-
     // 高空渡劫天雷劈中非金属骰：给塔顶施加一次可控横向微推力（稳塔扛得住，歪塔易倒）
     applyLightningJolt() {
       const n = this.diceEntries.length;
@@ -1155,45 +1112,6 @@
         b.applyImpulse({ x: dx * imp, y: 0, z: dz * imp }, true);
         b.applyTorqueImpulse({ x: -dz * imp * 0.14, y: 0, z: dx * imp * 0.14 }, true);
       }
-    }
-
-    // ====== 魔鬼转盘（Kinematic 旋转底座，角速度 0.25 rad/s，支持每 5 层平滑反向） ======
-    setTurntableEnabled(enabled) {
-      this.turntableEnabled = !!enabled;
-      this.turntableDir = 1;
-      this.turntableSpeed = this.turntableEnabled ? 0.25 : 0;
-      this.turntableAngle = 0;
-      if (this.tableCollider && typeof this.tableCollider.setFriction === 'function') {
-        this.tableCollider.setFriction(this.turntableEnabled ? 0.68 : 0.50);
-      }
-      if (this.tableBody) {
-        this.tableBody.setNextKinematicRotation({ x: 0, y: 0, z: 0, w: 1 });
-      }
-    }
-
-    reverseTurntable() {
-      if (!this.turntableEnabled) return;
-      this.turntableDir = -this.turntableDir;
-    }
-
-    _updateTurntable(dt) {
-      if (!this.turntableEnabled || !this.tableBody) return;
-      const targetSpeed = this.turntableDir * 0.25;
-      // 平滑加减速（约 0.8s 完成平滑换向，严禁突变甩飞）
-      const accel = 0.65 * dt;
-      if (this.turntableSpeed < targetSpeed) {
-        this.turntableSpeed = Math.min(targetSpeed, this.turntableSpeed + accel);
-      } else if (this.turntableSpeed > targetSpeed) {
-        this.turntableSpeed = Math.max(targetSpeed, this.turntableSpeed - accel);
-      }
-      this.turntableAngle += this.turntableSpeed * dt;
-      const halfA = this.turntableAngle * 0.5;
-      this.tableBody.setNextKinematicRotation({
-        x: 0,
-        y: Math.sin(halfA),
-        z: 0,
-        w: Math.cos(halfA)
-      });
     }
 
     // ====== 高空失重（Zero Gravity）奇遇事件 ======

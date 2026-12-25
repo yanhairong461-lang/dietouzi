@@ -135,7 +135,10 @@
     return ok;
   }
 
-  function setProgress() {}
+  function setProgress(pct) {
+    const fill = $('splash-progress-fill');
+    if (fill) fill.style.width = `${Math.min(100, Math.max(8, pct))}%`;
+  }
 
   function showError(msg) {
     const el = $('error-banner');
@@ -3661,6 +3664,11 @@
       if (state.roomCodeFromUrl && typeof window.io === 'function') {
         ensureSocket();
       }
+
+      setTimeout(() => {
+        const splash = $('splash-screen');
+        if (splash) splash.classList.add('is-done');
+      }, 220);
 
       lastFrameTs = performance.now();
       const onAppBg = () => {

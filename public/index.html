@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="apple-touch-icon" href="assets/logo.png" />
   <title>来一局 · 3D 叠骰子</title>
-  <link rel="stylesheet" href="css/stack.css?v=202611" />
+  <link rel="stylesheet" href="css/stack.css?v=202613" />
 </head>
 <body>
   <div id="app-root">
@@ -385,6 +385,19 @@
       </div>
     </div>
 
+    <!-- 专属 Logo 启动加载页 + 鎏金进度条 -->
+    <div id="splash-screen" class="splash-screen">
+      <div class="splash-inner">
+        <div class="splash-logo-wrap">
+          <img class="splash-logo" src="assets/logo.png" alt="来一局" />
+        </div>
+        <div class="splash-brand">叠骰子</div>
+        <div class="splash-progress-track">
+          <div id="splash-progress-fill" class="splash-progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- 顶部错误诊断 -->
     <div id="error-banner" class="webgl-error-banner hidden" role="alert"></div>
 
@@ -401,7 +414,7 @@
   <script src="js/dice-audio.js?v=202609"></script>
   <script src="js/dice-physics.js?v=202612"></script>
   <script src="js/stack-scene.js?v=202610"></script>
-  <script src="js/stack-app.js?v=202612"></script>
+  <script src="js/stack-app.js?v=202613"></script>
   <script src="libs/qrcode.min.js" defer></script>
   <script src="js/dice-poster.js?v=202603" defer></script>
   <script src="js/dice-voice.js?v=202603" defer></script>

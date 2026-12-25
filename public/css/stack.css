@@ -1746,13 +1746,20 @@ button.room-pill:active {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* ====== 屏幕右侧边缘「转 90°」快速换角按钮 ====== */
-.btn-side-rotate {
+/* ====== 屏幕右侧边缘视角工具组（「转 90°」+「回正」） ====== */
+.side-cam-tools {
   position: fixed;
   right: 12px;
   top: 52%;
   transform: translateY(-50%);
   z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+
+.btn-side-rotate {
   width: 44px;
   height: 44px;
   border-radius: 999px;
@@ -1775,7 +1782,7 @@ button.room-pill:active {
 }
 
 .btn-side-rotate:active {
-  transform: translateY(-50%) scale(0.92);
+  transform: scale(0.92);
   border-color: var(--gold-bright);
   background: rgba(230, 194, 122, 0.22);
 }

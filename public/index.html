@@ -78,11 +78,17 @@
       <div id="aim-hint-pill" class="aim-hint-pill">左键/单指瞄准 · 右键/双指转视角 · 空格松手</div>
     </div>
 
-    <!-- 右侧边缘简洁「转 90°」快速换角按钮 -->
-    <button id="btn-side-rotate-90" class="btn-side-rotate" type="button" title="平滑旋转视角 90° 检查前后对齐 (快捷键 R)" aria-label="视角旋转 90°">
-      <span class="side-rot-icon">↻</span>
-      <span class="side-rot-lbl">90°</span>
-    </button>
+    <!-- 右侧边缘简洁视角工具组：「转 90°」+「回正视角」 -->
+    <div class="side-cam-tools">
+      <button id="btn-side-rotate-90" class="btn-side-rotate" type="button" title="平滑旋转视角 90° 检查前后对齐 (快捷键 R)" aria-label="视角旋转 90°">
+        <span class="side-rot-icon">↻</span>
+        <span class="side-rot-lbl">90°</span>
+      </button>
+      <button id="btn-side-reset-cam" class="btn-side-rotate" type="button" title="一键回正至默认操作视角" aria-label="回正视角">
+        <span class="side-rot-icon">⟲</span>
+        <span class="side-rot-lbl">回正</span>
+      </button>
+    </div>
 
     <!-- 塔旁实时层数跟随标签 + BEST 线右侧标注 + 英文动感飘字 + 破纪录横幅/礼花层（全不挡操作） -->
     <div id="tower-layer-tag" class="tower-layer-tag hidden" aria-hidden="true">第 1 层</div>

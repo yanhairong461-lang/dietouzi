@@ -1492,6 +1492,23 @@
       this.targetOrbitYaw += Math.PI / 2;
     }
 
+    // 一键平滑回正默认视角（保持当前塔顶高度 topY，绝不拉回地面）
+    resetCameraToDefault(towerTopY = 0) {
+      this.isOverviewMode = false;
+      this._savedGameCamera = null;
+      const { normalLookY, normalDist } = this._computeNormalFraming(towerTopY);
+      // 最短角路径回到默认水平角 0.32，避免多圈旋转后倒转数圈
+      const defaultYaw = 0.32;
+      const twoPi = Math.PI * 2;
+      let diff = (defaultYaw - this.orbitYaw) % twoPi;
+      if (diff > Math.PI) diff -= twoPi;
+      if (diff < -Math.PI) diff += twoPi;
+      this.targetOrbitYaw = this.orbitYaw + diff;
+      this.targetOrbitPitch = 0.56;
+      this.targetOrbitDist = normalDist;
+      this.targetCamLookY = normalLookY;
+    }
+
     _computeNormalFraming(towerTopY) {
       const topY = Math.max(0, Number(towerTopY) || 0);
       const isPortrait = this.camera && this.camera.aspect < 0.85;

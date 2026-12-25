@@ -1781,6 +1781,28 @@
         scene3d.rotateCameraBy90();
       });
     }
+    const sideResetBtn = $('btn-side-reset-cam');
+    if (sideResetBtn) {
+      sideResetBtn.addEventListener('click', () => {
+        window.DiceAudio.tick();
+        if (state.isOverview) {
+          state.isOverview = false;
+          if (state.overviewHintTimer) {
+            clearTimeout(state.overviewHintTimer);
+            state.overviewHintTimer = null;
+          }
+          state.overviewHintFaded = false;
+          const ovBtn = $('btn-overview-toggle');
+          if (ovBtn) {
+            ovBtn.classList.remove('is-active');
+            ovBtn.setAttribute('aria-pressed', 'false');
+            ovBtn.textContent = '🔭 全景';
+          }
+          updateHudUI();
+        }
+        scene3d.resetCameraToDefault(physics ? physics.getTowerTopY() : 0);
+      });
+    }
     $('btn-reset').addEventListener('click', resetSoloGame);
     $('btn-gameover-retry').addEventListener('click', () => {
       if (state.mode === 'online' && state.socket) {

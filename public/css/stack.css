@@ -2209,18 +2209,18 @@ button.room-pill:active {
   width: 42px;
   height: 42px;
   border-radius: 50%;
-  border: 1px solid rgba(56, 242, 255, 0.58);
-  background: rgba(12, 18, 40, 0.64);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  color: #fff;
+  border: 1px solid var(--gold-line);
+  background: var(--glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--ivory);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42), 0 0 12px rgba(56, 242, 255, 0.24);
+  box-shadow: var(--glass-highlight), 0 6px 18px rgba(0, 0, 0, 0.38);
   transition: transform 0.16s ease, opacity 0.22s ease, border-color 0.22s ease, filter 0.22s ease;
 }
 
@@ -2241,13 +2241,13 @@ button.room-pill:active {
   height: 15px;
   padding: 0 3px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #22f3ff, #e845ff);
-  color: #090d1f;
+  background: linear-gradient(180deg, rgba(242, 220, 166, 0.96), rgba(196, 158, 92, 0.96));
+  color: #161d2b;
   font-size: 9px;
   font-weight: 900;
   line-height: 15px;
   text-align: center;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 .btn-table-slap.is-locked {

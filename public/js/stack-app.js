@@ -1,0 +1,1467 @@
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  const BREATH_REQUIRED_SEC = 1.5;
+  const TILT_LIMIT_DEG = 45;
+  const TILT_HOLD_FAIL_SEC = 0.5;
+  const SETTLE_LIN_VEL = 0.048;
+  const SETTLE_ANG_VEL = 0.078;
+  const TURN_TIME_MS = 15000;
+  const BEST_KEY = 'lyj_stack_best_layers';
+  const AVATARS = ['😎', '🦊', '🐱', '🐼', '🦁', '🐸', '🦄', '🦉'];
+  const QUICK_CHATS = ['手别抖！', '歪了歪了', '稳如泰山', '快松手～', '要倒啦！', '牛啊！', '别慌！', '拍桌干扰'];
+
+  const PIP_SVG_COORDS = {
+    1: [[50, 50]],
+    2: [[27, 27], [73, 73]],
+    3: [[27, 27], [50, 50], [73, 73]],
+    4: [[27, 27], [73, 27], [27, 73], [73, 73]],
+    5: [[27, 27], [73, 27], [50, 50], [27, 73], [73, 73]],
+    6: [[27, 23], [73, 23], [27, 50], [73, 50], [27, 77], [73, 77]]
+  };
+
+  function getOrCreateToken() {
+    let token = localStorage.getItem('tth_player_token');
+    if (!token) {
+      token = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `p_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('tth_player_token', token);
+    }
+    return token;
+  }
+
+  function getOrCreateName(token) {
+    const saved = (localStorage.getItem('lyj_wx_nick') || localStorage.getItem('tth_player_name') || '').trim();
+    if (saved) return saved.slice(0, 16);
+    const name = `玩家${String(token).slice(-3).toUpperCase()}`;
+    localStorage.setItem('tth_player_name', name);
+    return name;
+  }
+
+  function getOrCreateAvatar() {
+    let av = localStorage.getItem('tth_player_avatar');
+    if (!av) {
+      av = AVATARS[Math.floor(Math.random() * AVATARS.length)];
+      localStorage.setItem('tth_player_avatar', av);
+    }
+    return av;
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function dieSvgMarkup(face) {
+    const coords = PIP_SVG_COORDS[face] || PIP_SVG_COORDS[1];
+    const isOne = face === 1;
+    const r = isOne ? 13 : 9.2;
+    const fill = isOne ? '#ff4d1c' : '#081b45';
+    const pips = coords.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" />`).join('');
+    return `
+      <svg class="mini-die-svg" viewBox="0 0 100 100" aria-hidden="true">
+        <rect x="4" y="4" width="92" height="92" rx="22" fill="#faf2e4" stroke="#e2d5be" stroke-width="4" />
+        ${pips}
+      </svg>
+    `;
+  }
+
+  function showToast(msg) {
+    const host = $('toast-host');
+    if (!host) return;
+    const el = document.createElement('div');
+    el.className = 'dice-toast';
+    el.textContent = msg;
+    host.appendChild(el);
+    setTimeout(() => el.remove(), 2200);
+  }
+
+  function showSpeechBubble(text, senderName = '', senderAvatar = '') {
+    const layer = $('speech-bubble-layer');
+    if (!layer) return;
+    const el = document.createElement('div');
+    el.className = 'speech-bubble';
+    if (senderName) {
+      el.innerHTML = `<span class="sb-name">${escapeHtml(senderAvatar)} ${escapeHtml(senderName)}</span>${escapeHtml(text)}`;
+    } else {
+      el.textContent = text;
+    }
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 2450);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy(text));
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+
+  function setProgress(pct) {
+    const fill = $('splash-progress-fill');
+    if (fill) fill.style.width = `${Math.min(100, Math.max(8, pct))}%`;
+  }
+
+  function showError(msg) {
+    const el = $('error-banner');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+
+  function loadBest() {
+    try {
+      return Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function saveBest(val) {
+    try {
+      localStorage.setItem(BEST_KEY, String(Math.max(0, val | 0)));
+    } catch (_) {}
+  }
+
+  function startGoldConfetti() {
+    const canvas = $('victory-fx-canvas');
+    if (!canvas) return () => {};
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width = window.innerWidth;
+    const h = canvas.height = window.innerHeight;
+    const colors = ['#f2dca6', '#e6be68', '#fff4d2', '#eb643d'];
+    const parts = Array.from({ length: 48 }, () => ({
+      x: Math.random() * w,
+      y: -20 - Math.random() * h * 0.4,
+      vx: (Math.random() - 0.5) * 2.2,
+      vy: 1.8 + Math.random() * 2.8,
+      size: 4 + Math.random() * 6,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 0.16,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+    let active = true;
+    const tick = () => {
+      if (!active) return;
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        if (p.y > h + 20) {
+          p.y = -20;
+          p.x = Math.random() * w;
+        }
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size * 0.5, -p.size * 0.35, p.size, p.size * 0.7);
+        ctx.restore();
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    return () => {
+      active = false;
+      ctx.clearRect(0, 0, w, h);
+    };
+  }
+
+  const myToken = getOrCreateToken();
+  const initialRoomCode = (new URLSearchParams(window.location.search).get('room') || '').trim().toUpperCase();
+
+  const state = {
+    token: myToken,
+    name: getOrCreateName(myToken),
+    avatar: getOrCreateAvatar(),
+    mode: 'solo', // 'solo' | 'online'
+    phase: 'LOADING', // LOADING | WAITING_ROOM | AIMING | DROPPING | BREATH_CHECK | COLLAPSING | GAMEOVER
+    isAuthority: true, // 单机恒为 true；联机仅当前操作玩家为 true
+    stackedValues: [],
+    bestLayers: loadBest(),
+    brokenRecord: false,
+    currentDropEntry: null,
+    prevDieTopY: 0,
+    dropElapsed: 0,
+    breathElapsed: 0,
+    breathTotalElapsed: 0,
+    lastBreathPulse: 0,
+    collapseElapsed: 0,
+    failReason: '',
+    hintUsed: false,
+    stopConfetti: null,
+    // 联机状态
+    socket: null,
+    socketAuthed: false,
+    roomCodeFromUrl: initialRoomCode,
+    currentRoom: null,
+    match: null,
+    copyAfterCreate: false,
+    serverTimeOffsetMs: 0,
+    turnDeadlineLocal: 0,
+    lastUrgentSec: -1,
+    lastAimEmitTs: 0,
+    lastPhysEmitTs: 0,
+    currentHoverSpec: null,
+    pendingResult: null,
+    interactHandlers: new Set()
+  };
+
+  let scene3d = null;
+  let physics = null;
+  let voiceCtrl = null;
+  let lastFrameTs = performance.now();
+
+  function syncAppHeight() {
+    const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
+    if (scene3d) scene3d.resize();
+  }
+
+  function isOverlayOpen() {
+    return !$('room-sheet').classList.contains('hidden') ||
+      !$('menu-drawer').classList.contains('hidden') ||
+      !$('gameover-modal').classList.contains('hidden') ||
+      !$('poster-modal').classList.contains('hidden') ||
+      !$('quick-chat-popover').classList.contains('hidden');
+  }
+
+  /* ====== UI 更新 ====== */
+  function updateHudUI() {
+    const isOnline = state.mode === 'online' && state.currentRoom;
+    const roomPill = $('btn-room-pill');
+    if (isOnline) {
+      roomPill.textContent = `#${state.currentRoom.code} · ${state.currentRoom.players.length}人`;
+    } else {
+      roomPill.textContent = '🎲 单机 · 联机';
+    }
+
+    $('btn-chat-quick').classList.toggle('hidden', !isOnline);
+    $('voice-ctrl-wrap').classList.toggle('hidden', !isOnline);
+    $('btn-reset').classList.toggle('hidden', isOnline); // 联机用结算弹窗或房主重开
+
+    const bestShow = isOnline ? (state.currentRoom.bestLayers || 0) : state.bestLayers;
+    $('hud-best-num').textContent = String(bestShow);
+    $('drawer-best-val').textContent = `${state.bestLayers} 层`;
+
+    const muted = window.DiceAudio.muted;
+    $('btn-sound-toggle').textContent = muted ? '🔇' : '🔊';
+    $('btn-sound-toggle').classList.toggle('is-muted', muted);
+    $('drawer-sound-val').textContent = muted ? '关' : '开';
+
+    const dropBtn = $('btn-drop');
+    if (state.phase === 'WAITING_ROOM') {
+      const isHost = isOnline && state.currentRoom.hostToken === state.token;
+      dropBtn.disabled = !isHost || state.currentRoom.players.length < 2;
+      dropBtn.textContent = isHost ? (state.currentRoom.players.length < 2 ? '等待好友加入…' : '开始对局') : '等待房主开局…';
+    } else if (state.phase === 'AIMING') {
+      if (state.isAuthority) {
+        dropBtn.disabled = false;
+        dropBtn.textContent = '松手放置';
+      } else {
+        dropBtn.disabled = true;
+        const name = (state.match && state.match.activeName) || '对手';
+        dropBtn.textContent = `等待 ${name}`;
+      }
+    } else if (state.phase === 'DROPPING' || state.phase === 'BREATH_CHECK') {
+      dropBtn.disabled = true;
+      dropBtn.textContent = '屏息判定中…';
+    } else if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') {
+      dropBtn.disabled = true;
+      dropBtn.textContent = '已倒塌';
+    }
+
+    const hint = $('aim-hint-pill');
+    if (hint) {
+      if (isOnline && state.phase === 'WAITING_ROOM') {
+        hint.textContent = '点击左上角房间号或右上 📤 分享邀请好友';
+        hint.classList.remove('is-faded');
+      } else if (isOnline && !state.isAuthority) {
+        hint.textContent = '观战模式：左键/单指自由旋转 3D 视角围观';
+        hint.classList.remove('is-faded');
+      } else if (!state.hintUsed) {
+        hint.textContent = '左键/单指瞄准 · 右键/双指转视角 · 空格松手';
+        hint.classList.remove('is-faded');
+      } else {
+        hint.classList.add('is-faded');
+      }
+    }
+
+    // 联机回合头像栏
+    const turnBar = $('online-turn-bar');
+    if (isOnline && state.match && state.phase !== 'WAITING_ROOM') {
+      turnBar.classList.remove('hidden');
+      const myTurn = state.match.activeToken === state.token;
+      turnBar.classList.toggle('is-my-turn', myTurn && state.phase === 'AIMING');
+      const seatsStrip = $('online-seats-strip');
+      seatsStrip.innerHTML = (state.match.turnOrder || []).map((tk) => {
+        const p = state.currentRoom.players.find((x) => x.token === tk) || { name: '?', avatar: '🎲', online: false };
+        const cls = ['turn-seat-chip'];
+        if (tk === state.match.activeToken) cls.push('is-active');
+        if (!p.online) cls.push('is-offline');
+        return `<span class="${cls.join(' ')}">${escapeHtml(p.avatar)} ${escapeHtml(p.name)}</span>`;
+      }).join('');
+      const turnText = $('online-turn-text');
+      if (state.phase === 'GAMEOVER' || state.phase === 'COLLAPSING') {
+        turnText.textContent = '💥 骰塔倒塌！';
+      } else if (myTurn) {
+        turnText.textContent = state.phase === 'AIMING' ? '🟢 轮到你放置' : '屏息结算中…';
+      } else {
+        turnText.textContent = `当前回合：${state.match.activeName} 正在放置…`;
+      }
+      $('turn-timer-badge').classList.toggle('hidden', state.phase !== 'AIMING');
+    } else {
+      turnBar.classList.add('hidden');
+    }
+
+    const strip = $('dice-result-strip');
+    const row = $('mini-dice-row');
+    const badge = $('pattern-badge');
+    const placedCount = state.stackedValues.length;
+    if (placedCount > 0) {
+      strip.classList.remove('is-hidden');
+      row.innerHTML = state.stackedValues.map((v) => dieSvgMarkup(v)).join('');
+      row.scrollLeft = row.scrollWidth;
+      badge.textContent = `${placedCount} 层`;
+    } else {
+      strip.classList.add('is-hidden');
+      row.innerHTML = '';
+    }
+
+    if (scene3d) {
+      $('diag-tremor').textContent = scene3d.getCurrentTremorAmplitude().toFixed(3);
+    }
+    const cfg = window.DiceConfigRegistry.getDiceConfig();
+    $('diag-dice-type').textContent = cfg.name;
+  }
+
+  function updateTurnTimerUI() {
+    if (state.mode !== 'online' || state.phase !== 'AIMING' || !state.turnDeadlineLocal) return;
+    const remainMs = Math.max(0, state.turnDeadlineLocal - Date.now());
+    const sec = Math.ceil(remainMs / 1000);
+    const badge = $('turn-timer-badge');
+    if (badge) {
+      badge.textContent = `${sec}s`;
+      badge.classList.toggle('is-urgent', sec <= 5);
+    }
+    if (state.isAuthority) {
+      if (sec <= 5 && sec > 0 && sec !== state.lastUrgentSec) {
+        state.lastUrgentSec = sec;
+        window.DiceAudio.tick();
+      }
+      if (remainMs <= 0) {
+        releaseCurrentDie();
+      }
+    }
+  }
+
+  function setBreathUI(visible, progress = 0, wobbling = false) {
+    const pill = $('breath-pill');
+    if (!visible) {
+      pill.classList.add('hidden');
+      return;
+    }
+    pill.classList.remove('hidden');
+    pill.classList.toggle('is-wobble', wobbling);
+    const remain = Math.max(0, BREATH_REQUIRED_SEC - progress * BREATH_REQUIRED_SEC);
+    $('breath-label').textContent = wobbling ? '仍在晃动…' : '屏息稳住…';
+    $('breath-timer').textContent = `${remain.toFixed(1)}s`;
+    $('breath-fill').style.width = `${Math.min(100, Math.max(0, progress * 100))}%`;
+  }
+
+  /* ====== 单机 & 联机通用流程 ====== */
+  function prepareSoloAim() {
+    const nextLevel = state.stackedValues.length + 1;
+    const surfaceY = physics.getTowerTopY();
+    const towerCenter = physics.getTowerCenterXZ();
+    const cfg = window.DiceConfigRegistry.getDiceConfig();
+    const offR = nextLevel === 1 ? 0 : Math.min(0.16, 0.05 + (nextLevel - 2) * 0.014);
+    const offA = Math.random() * Math.PI * 2;
+    state.prevDieTopY = surfaceY;
+    state.currentHoverSpec = null;
+    state.isAuthority = true;
+    scene3d.prepareHoverDie({
+      config: cfg,
+      level: nextLevel,
+      surfaceY,
+      startX: towerCenter.x + Math.cos(offA) * offR,
+      startZ: towerCenter.z + Math.sin(offA) * offR,
+      isRemote: false
+    });
+    scene3d.setTowerFocusHeight(surfaceY);
+    state.phase = 'AIMING';
+    state.currentDropEntry = null;
+    state.dropElapsed = 0;
+    state.breathElapsed = 0;
+    state.breathTotalElapsed = 0;
+    state.lastBreathPulse = 0;
+    setBreathUI(false);
+    updateHudUI();
+  }
+
+  function applyOnlineMatchTurn(matchPayload, toastText = '') {
+    if (!matchPayload) return;
+    if (state.stopConfetti) {
+      state.stopConfetti();
+      state.stopConfetti = null;
+    }
+    $('gameover-modal').classList.add('hidden');
+    state.match = matchPayload;
+    state.stackedValues = Array.isArray(matchPayload.stackedValues) ? matchPayload.stackedValues.slice() : [];
+    state.pendingResult = null;
+    state.serverTimeOffsetMs = (matchPayload.serverNow || Date.now()) - Date.now();
+    state.turnDeadlineLocal = matchPayload.turnDeadline
+      ? (matchPayload.turnDeadline - state.serverTimeOffsetMs)
+      : (Date.now() + TURN_TIME_MS);
+    state.lastUrgentSec = -1;
+
+    // 关键防漂移：先用权威静止快照强制校准本地物理刚体位姿与速度=0，再重建 3D 网格
+    physics.loadSettledSnapshot(matchPayload.towerSnapshot || []);
+    scene3d.rebuildFromSettledSnapshot(physics.diceEntries);
+    state.prevDieTopY = physics.getTowerTopY();
+
+    state.isAuthority = matchPayload.activeToken === state.token;
+    state.currentHoverSpec = matchPayload.hoverSpec || null;
+
+    if (matchPayload.turnPhase === 'aiming' && matchPayload.hoverSpec) {
+      const hs = matchPayload.hoverSpec;
+      const cfg = window.DiceConfigRegistry.getDiceConfig(hs.configId || 'normal');
+      scene3d.prepareHoverDie({
+        config: cfg,
+        face: hs.face,
+        yaw: hs.yaw,
+        level: hs.level || state.stackedValues.length + 1,
+        surfaceY: state.prevDieTopY,
+        startX: hs.startX || 0,
+        startZ: hs.startZ || 0,
+        isRemote: !state.isAuthority
+      });
+      scene3d.setTowerFocusHeight(state.prevDieTopY);
+      state.phase = 'AIMING';
+    } else if (matchPayload.turnPhase === 'simulating') {
+      state.phase = 'BREATH_CHECK';
+    } else if (matchPayload.turnPhase === 'collapsed' && matchPayload.lastResult) {
+      openOnlineGameOverModal(matchPayload.lastResult);
+    }
+
+    state.currentDropEntry = null;
+    state.dropElapsed = 0;
+    state.breathElapsed = 0;
+    state.breathTotalElapsed = 0;
+    state.lastBreathPulse = 0;
+    setBreathUI(false);
+    updateHudUI();
+    if (toastText) showToast(toastText);
+  }
+
+  function releaseCurrentDie() {
+    if (state.phase === 'WAITING_ROOM') {
+      if (state.socket && state.currentRoom && state.currentRoom.hostToken === state.token) {
+        state.socket.emit('start_game');
+      }
+      return;
+    }
+    if (state.phase !== 'AIMING' || !state.isAuthority) return;
+    window.DiceAudio.unlock();
+    window.DiceAudio.tick();
+
+    state.hintUsed = true;
+    const pose = scene3d.hideHoverAndGetReleasePose();
+    const specId = state.currentHoverSpec ? state.currentHoverSpec.id : undefined;
+    const entry = physics.spawnDroppedDie({ ...pose, id: specId });
+    scene3d.addDynamicDieMesh(entry);
+
+    if (state.mode === 'online' && state.socket && state.match) {
+      const p = entry.body.translation();
+      const q = entry.body.rotation();
+      state.socket.emit('die_released', {
+        turnSeq: state.match.turnSeq,
+        id: entry.id,
+        configId: (entry.config && entry.config.id) || 'normal',
+        p: [p.x, p.y, p.z],
+        q: [q.x, q.y, q.z, q.w]
+      });
+    }
+
+    state.currentDropEntry = entry;
+    state.dropElapsed = 0;
+    state.breathElapsed = 0;
+    state.breathTotalElapsed = 0;
+    state.lastBreathPulse = 0;
+    state.phase = 'DROPPING';
+    updateHudUI();
+  }
+
+  function triggerCollapse(reason) {
+    if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') return;
+    state.phase = 'COLLAPSING';
+    state.failReason = reason || '重心失衡 · 骰塔倒塌';
+    state.collapseElapsed = 0;
+    setBreathUI(false);
+    window.DiceAudio.collapseSound();
+    if (navigator.vibrate) {
+      try { navigator.vibrate([40, 30, 80]); } catch (_) {}
+    }
+
+    if (state.mode === 'online' && state.isAuthority && state.socket && state.match) {
+      state.socket.emit('tower_collapsed', {
+        turnSeq: state.match.turnSeq,
+        reason: state.failReason
+      });
+    } else {
+      showToast(state.failReason);
+    }
+    updateHudUI();
+  }
+
+  function openSoloGameOverModal() {
+    state.phase = 'GAMEOVER';
+    const layers = state.stackedValues.length;
+    $('gameover-title').textContent = state.brokenRecord ? '新纪录！' : '骰塔倒塌';
+    $('gameover-sub').textContent = layers > 0 ? `本次稳住 ${layers} 层` : '第 1 颗尚未站稳';
+    $('gameover-reason').textContent = state.failReason;
+    $('sum-layers').textContent = String(layers);
+    $('sum-best').textContent = String(state.bestLayers);
+
+    const listEl = $('gameover-dice-list');
+    if (layers > 0) {
+      listEl.classList.remove('hidden');
+      listEl.innerHTML = state.stackedValues.map((v) => dieSvgMarkup(v)).join('');
+    } else {
+      listEl.classList.add('hidden');
+      listEl.innerHTML = '';
+    }
+    $('gameover-modal').classList.remove('hidden');
+    if (state.brokenRecord) {
+      window.DiceAudio.victoryChord();
+      state.stopConfetti = startGoldConfetti();
+    }
+  }
+
+  function openOnlineGameOverModal(result) {
+    if (!result) return;
+    state.phase = 'GAMEOVER';
+    const iLost = result.loserToken === state.token;
+    const isDuelWin = result.playerCount === 2 && !iLost && result.winnerToken === state.token;
+
+    if (isDuelWin) {
+      $('gameover-title').textContent = '你赢了！';
+      $('gameover-sub').textContent = `${result.loserAvatar} ${result.loserName} 弄倒了骰塔`;
+    } else if (iLost) {
+      $('gameover-title').textContent = '你弄倒了骰塔';
+      $('gameover-sub').textContent = `本局共稳住 ${result.layers} 层`;
+    } else {
+      $('gameover-title').textContent = '骰塔倒塌';
+      $('gameover-sub').textContent = `${result.loserAvatar} ${result.loserName} 弄倒了骰塔`;
+    }
+
+    $('gameover-reason').textContent = result.reason || '重心失衡';
+    $('sum-layers').textContent = String(result.layers || 0);
+    $('sum-best').textContent = String(result.bestLayers || 0);
+
+    const listEl = $('gameover-dice-list');
+    const vals = Array.isArray(result.stackedValues) ? result.stackedValues : [];
+    if (vals.length > 0) {
+      listEl.classList.remove('hidden');
+      listEl.innerHTML = vals.map((v) => dieSvgMarkup(v)).join('');
+    } else {
+      listEl.classList.add('hidden');
+      listEl.innerHTML = '';
+    }
+    $('gameover-modal').classList.remove('hidden');
+    if (isDuelWin) {
+      window.DiceAudio.victoryChord();
+      state.stopConfetti = startGoldConfetti();
+    }
+  }
+
+  function resetSoloGame() {
+    if (state.stopConfetti) {
+      state.stopConfetti();
+      state.stopConfetti = null;
+    }
+    $('gameover-modal').classList.add('hidden');
+    state.stackedValues = [];
+    state.brokenRecord = false;
+    state.failReason = '';
+    physics.reset();
+    scene3d.clearDynamicDice();
+    window.DiceAudio.tick();
+    prepareSoloAim();
+  }
+
+  function checkFailureConditions(dt) {
+    const entries = physics.diceEntries;
+    if (entries.length === 0) return false;
+
+    if (physics.didNonBaseTouchTable) {
+      triggerCollapse('骰塔崩落 · 触碰桌面');
+      return true;
+    }
+    const cur = state.currentDropEntry;
+    if (cur && cur.index >= 1) {
+      const cy = cur.body.translation().y;
+      if (cy < state.prevDieTopY - 0.03) {
+        triggerCollapse('边缘打滑 · 跌破上层顶面');
+        return true;
+      }
+    }
+    let maxTilt = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (!e.hasCollided) continue;
+      const tilt = physics.getTiltAngleDeg(e);
+      if (tilt > maxTilt) maxTilt = tilt;
+      if (tilt > TILT_LIMIT_DEG) {
+        e.tiltOver45Timer += dt;
+        if (e.tiltOver45Timer >= TILT_HOLD_FAIL_SEC) {
+          triggerCollapse(`重心失衡 · 倾斜 ${Math.round(tilt)}°`);
+          return true;
+        }
+      } else {
+        e.tiltOver45Timer = 0;
+      }
+    }
+    const tiltEl = $('diag-tilt');
+    if (tiltEl) tiltEl.textContent = `${maxTilt.toFixed(1)}°`;
+    return false;
+  }
+
+  function handleRoundPassed() {
+    const entry = state.currentDropEntry;
+    const faceVal = window.getTopFaceValue(entry.body);
+    entry.lastTopValue = faceVal;
+
+    if (state.mode === 'online' && state.isAuthority && state.socket && state.match) {
+      const snapshot = physics.exportSettledSnapshot();
+      state.isAuthority = false; // 等待服务端广播 turn_passed 切换下一回合
+      state.socket.emit('turn_passed', {
+        turnSeq: state.match.turnSeq,
+        topFaceValue: faceVal,
+        towerSnapshot: snapshot
+      });
+      setBreathUI(false);
+      window.DiceAudio.revealChime();
+      return;
+    }
+
+    state.stackedValues.push(faceVal);
+    const layers = state.stackedValues.length;
+    if (layers > state.bestLayers) {
+      state.bestLayers = layers;
+      state.brokenRecord = true;
+      saveBest(layers);
+      showToast(`✨ 突破纪录！已稳住 ${layers} 层`);
+    } else {
+      showToast(`✓ 第 ${layers} 层稳住 · 朝上 ${faceVal} 点`);
+    }
+    window.DiceAudio.revealChime();
+    prepareSoloAim();
+  }
+
+  /* ====== 主循环（单机/权威端物理演算，观战端插值纯渲染） ====== */
+  function frameLoop(ts) {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000));
+    lastFrameTs = ts;
+
+    updateTurnTimerUI();
+
+    if (state.isAuthority) {
+      if (state.mode === 'online' && state.phase === 'AIMING' && state.socket && state.match) {
+        // 18Hz 广播悬空手抖位置给观战端
+        if (ts - state.lastAimEmitTs >= 55) {
+          state.lastAimEmitTs = ts;
+          const pkt = scene3d.getCurrentHoverPacket();
+          state.socket.emit('aim_sync', { turnSeq: state.match.turnSeq, ...pkt });
+        }
+      }
+
+      if (state.phase === 'DROPPING' || state.phase === 'BREATH_CHECK' || state.phase === 'COLLAPSING') {
+        const keepAwake = state.phase === 'BREATH_CHECK' || state.phase === 'DROPPING';
+        physics.step(dt, { keepAwake });
+        scene3d.syncPhysicsMeshes();
+
+        // 25Hz 广播所有刚体快照给观战端
+        if (state.mode === 'online' && state.socket && state.match && ts - state.lastPhysEmitTs >= 40) {
+          state.lastPhysEmitTs = ts;
+          state.socket.emit('physics_snapshot', {
+            turnSeq: state.match.turnSeq,
+            bodies: physics.exportLiveBodies(),
+            breath: state.phase === 'BREATH_CHECK'
+              ? {
+                  visible: true,
+                  progress: Math.min(1, state.breathElapsed / BREATH_REQUIRED_SEC),
+                  wobbling: $('breath-pill').classList.contains('is-wobble')
+                }
+              : { visible: false }
+          });
+        }
+      }
+
+      if (state.phase === 'DROPPING') {
+        state.dropElapsed += dt;
+        if (!checkFailureConditions(dt)) {
+          const cur = state.currentDropEntry;
+          if (cur && (cur.hasCollided || state.dropElapsed > 1.25)) {
+            state.phase = 'BREATH_CHECK';
+            state.breathElapsed = 0;
+            state.breathTotalElapsed = 0;
+            setBreathUI(true, 0, true);
+          }
+        }
+      } else if (state.phase === 'BREATH_CHECK') {
+        state.breathTotalElapsed += dt;
+        if (!checkFailureConditions(dt)) {
+          const stats = physics.getAllMotionStats();
+          const stable = stats.maxLin < SETTLE_LIN_VEL && stats.maxAng < SETTLE_ANG_VEL && stats.maxTiltDeg < TILT_LIMIT_DEG;
+          if (stable) {
+            state.breathElapsed += dt;
+            if (state.breathElapsed - state.lastBreathPulse >= 0.36) {
+              state.lastBreathPulse = state.breathElapsed;
+              window.DiceAudio.breathTick(state.breathElapsed / BREATH_REQUIRED_SEC);
+            }
+          } else {
+            state.breathElapsed = Math.max(0, state.breathElapsed - dt * 0.55);
+            state.lastBreathPulse = Math.min(state.lastBreathPulse, state.breathElapsed);
+          }
+          setBreathUI(true, Math.min(1, state.breathElapsed / BREATH_REQUIRED_SEC), !stable);
+
+          if (state.breathElapsed >= BREATH_REQUIRED_SEC) {
+            handleRoundPassed();
+          } else if (state.breathTotalElapsed > 8.0) {
+            if (stats.maxTiltDeg >= 25) triggerCollapse('持续摇晃失稳');
+            else handleRoundPassed();
+          }
+        }
+      } else if (state.phase === 'COLLAPSING') {
+        state.collapseElapsed += dt;
+        if (state.collapseElapsed >= 1.15) {
+          if (state.mode === 'online' && state.pendingResult) {
+            openOnlineGameOverModal(state.pendingResult);
+            state.pendingResult = null;
+          } else if (state.mode === 'solo') {
+            openSoloGameOverModal();
+          }
+        }
+      } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0 && (physics.activeShake || physics.activeWind)) {
+        physics.step(dt, { keepAwake: true });
+        scene3d.syncPhysicsMeshes();
+        checkFailureConditions(dt);
+      }
+    } else if (state.phase === 'COLLAPSING') {
+      // 观战端同步等待 1.15s 散落画面演完再弹结算卡片
+      state.collapseElapsed += dt;
+      if (state.collapseElapsed >= 1.15 && state.pendingResult) {
+        openOnlineGameOverModal(state.pendingResult);
+        state.pendingResult = null;
+      }
+    }
+
+    scene3d.update(dt);
+    requestAnimationFrame(frameLoop);
+  }
+
+  /* ====== Socket.IO 多人联机模块（复用【大话骰】协议） ====== */
+  function renderVoiceButton(vState) {
+    const btn = $('btn-voice-main');
+    const ptt = $('btn-voice-ptt');
+    const hang = $('btn-voice-hangup');
+    if (!btn || !hang) return;
+    btn.classList.remove('is-connecting', 'is-active', 'is-muted', 'is-ptt', 'is-recording');
+    if (ptt) {
+      ptt.classList.toggle('is-recording', !!vState.recording);
+      ptt.textContent = vState.recording ? '松开发送' : '按住说话';
+    }
+    if (vState.mode === 'idle') {
+      btn.textContent = '🎙️ 连麦';
+      hang.classList.add('hidden');
+    } else if (vState.mode === 'acquiring' || vState.mode === 'connecting') {
+      btn.textContent = '⏳ 连接中';
+      hang.classList.remove('hidden');
+    } else if (vState.mode === 'ptt') {
+      btn.textContent = '🎙️ 对讲';
+      hang.classList.remove('hidden');
+    } else if (vState.muted) {
+      btn.textContent = '🔇 静音';
+      hang.classList.remove('hidden');
+    } else {
+      btn.textContent = '🟢 语音中';
+      btn.classList.add('is-active');
+      hang.classList.remove('hidden');
+    }
+  }
+
+  function ensureVoiceController() {
+    if (voiceCtrl) return voiceCtrl;
+    if (typeof window.LaiYiJuVoice !== 'function') return null;
+    voiceCtrl = new window.LaiYiJuVoice({
+      getSocket: () => state.socket,
+      getMyToken: () => state.token,
+      getMyName: () => state.name,
+      getHostToken: () => (state.currentRoom ? state.currentRoom.hostToken : ''),
+      onStateChange: renderVoiceButton,
+      onSpeakingChange: (info) => {
+        const badge = $('voice-wave-badge');
+        const nameEl = $('voice-wave-name');
+        if (!badge || !nameEl) return;
+        const names = [];
+        if (info.remoteSpeakers) info.remoteSpeakers.forEach((s) => s.name && names.push(s.name));
+        if (info.localSpeaking && info.localName) names.push(info.localName);
+        if (state.mode === 'online' && names.length > 0) {
+          nameEl.textContent = names.join(' · ');
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      },
+      onToast: showToast
+    });
+    if (state.socket) voiceCtrl.bindSocket(state.socket);
+    return voiceCtrl;
+  }
+
+  function saveProfile(nameRaw, avatarRaw) {
+    const cleanName = String(nameRaw || state.name).trim().slice(0, 16) || state.name;
+    const cleanAv = avatarRaw || state.avatar;
+    state.name = cleanName;
+    state.avatar = cleanAv;
+    localStorage.setItem('lyj_wx_nick', cleanName);
+    localStorage.setItem('tth_player_name', cleanName);
+    localStorage.setItem('tth_player_avatar', cleanAv);
+    if ($('input-sheet-nick')) $('input-sheet-nick').value = cleanName;
+    if ($('input-drawer-nick')) $('input-drawer-nick').value = cleanName;
+    if (state.socket && state.socket.connected) {
+      state.socket.emit('update_profile', { name: state.name, avatar: state.avatar });
+    }
+    renderAvatarPicker();
+  }
+
+  function renderAvatarPicker() {
+    const el = $('sheet-avatar-pick');
+    if (!el) return;
+    el.innerHTML = AVATARS.map((av) =>
+      `<button type="button" class="av-chip ${av === state.avatar ? 'active' : ''}" data-av="${av}">${av}</button>`
+    ).join('');
+    el.querySelectorAll('.av-chip').forEach((btn) => {
+      btn.onclick = () => {
+        saveProfile($('input-sheet-nick').value || state.name, btn.dataset.av);
+        window.DiceAudio.tick();
+      };
+    });
+  }
+
+  function renderRoomSheet() {
+    const isOnline = state.mode === 'online' && state.currentRoom;
+    $('room-sheet-solo').classList.toggle('hidden', !!isOnline);
+    $('room-sheet-online').classList.toggle('hidden', !isOnline);
+    $('offline-socket-tip').classList.toggle('hidden', typeof window.io === 'function');
+
+    if (!isOnline) {
+      $('room-sheet-title').textContent = '多人联机 · 轮流叠塔';
+      $('input-sheet-nick').value = state.name;
+      renderAvatarPicker();
+      return;
+    }
+    const room = state.currentRoom;
+    const isHost = room.hostToken === state.token;
+    $('room-sheet-title').textContent = `联机房间 #${room.code}`;
+    $('sheet-room-code').textContent = `#${room.code}`;
+    $('sheet-seat-count').textContent = `牌桌成员（${room.players.length}/${room.maxPlayers || 6}）`;
+    $('sheet-seats').innerHTML = room.players.map((p) => {
+      const tags = [];
+      if (p.token === room.hostToken) tags.push('房主');
+      if (!p.online) tags.push('离线');
+      if (room.status === 'playing' && state.match && state.match.activeToken === p.token) tags.push('操作中');
+      return `<div class="seat-row"><span>${escapeHtml(p.avatar)} ${escapeHtml(p.name)}</span><span class="seat-tag">${tags.join(' · ') || '就绪'}</span></div>`;
+    }).join('');
+
+    const waiting = room.status === 'waiting';
+    const finished = room.status === 'finished';
+    $('btn-sheet-start').classList.toggle('hidden', !(isHost && waiting));
+    $('btn-sheet-start').disabled = room.players.length < 2;
+    $('btn-sheet-rematch').classList.toggle('hidden', !finished);
+    $('sheet-wait-hint').classList.toggle('hidden', !(waiting && !isHost));
+  }
+
+  function ensureSocket() {
+    if (state.socket) return state.socket;
+    if (typeof window.io !== 'function') {
+      showToast('联机服务未连接，请通过 start_dice_stack.bat 启动');
+      return null;
+    }
+    const socket = window.io({ reconnection: true, reconnectionDelay: 1000 });
+    state.socket = socket;
+    const vc = ensureVoiceController();
+    if (vc) vc.bindSocket(socket);
+
+    socket.on('connect', () => {
+      socket.emit('auth', { token: state.token, name: state.name, avatar: state.avatar });
+    });
+
+    socket.on('auth_ok', () => {
+      state.socketAuthed = true;
+      if (state.roomCodeFromUrl && !state.currentRoom) {
+        const code = state.roomCodeFromUrl;
+        state.roomCodeFromUrl = '';
+        socket.emit('join_room', { code });
+      }
+    });
+
+    socket.on('room_joined', (data) => {
+      state.mode = 'online';
+      state.currentRoom = data.room;
+      window.history.replaceState(null, '', `/?room=${data.room.code}`);
+      document.title = `来一局 · 叠骰子 #${data.room.code}`;
+      if (data.room.status === 'waiting') {
+        state.phase = 'WAITING_ROOM';
+        state.isAuthority = false;
+        state.match = null;
+        state.stackedValues = [];
+        physics.reset();
+        scene3d.clearDynamicDice();
+      }
+      renderRoomSheet();
+      updateHudUI();
+      if (state.copyAfterCreate) {
+        state.copyAfterCreate = false;
+        const url = `${window.location.origin}/?room=${data.room.code}`;
+        copyText(`来一局 · 3D 叠骰子（房间 #${data.room.code}）\n${url}`).then((ok) => {
+          showToast(ok ? `已建房 #${data.room.code} 并复制邀请链接` : `已创建房间 #${data.room.code}`);
+        });
+      } else if (data.reconnected) {
+        showToast(`⚡ 已重连房间 #${data.room.code}`);
+      }
+    });
+
+    socket.on('room_updated', (data) => {
+      state.currentRoom = data.room;
+      renderRoomSheet();
+      updateHudUI();
+    });
+
+    socket.on('match_started', (m) => {
+      $('room-sheet').classList.add('hidden');
+      applyOnlineMatchTurn(m, `🚀 对局开始！由 ${m.activeName} 先手`);
+    });
+
+    socket.on('match_state', (m) => {
+      if (state.currentRoom && state.currentRoom.status !== 'waiting') {
+        $('room-sheet').classList.add('hidden');
+        applyOnlineMatchTurn(m);
+      }
+    });
+
+    socket.on('aim_sync', (data) => {
+      if (state.isAuthority || !state.match || data.turnSeq !== state.match.turnSeq) return;
+      scene3d.setRemoteHoverTarget(data.p, data.q, data.surfaceY);
+    });
+
+    socket.on('die_released', (data) => {
+      if (state.isAuthority || !state.match || data.turnSeq !== state.match.turnSeq) return;
+      state.phase = 'BREATH_CHECK';
+      scene3d.spawnRemoteReleasedDie(data.id, data.p, data.q, data.configId);
+      setBreathUI(false);
+      updateHudUI();
+    });
+
+    socket.on('physics_snapshot', (data) => {
+      if (state.isAuthority || !state.match || data.turnSeq !== state.match.turnSeq) return;
+      scene3d.applyRemotePhysicsSnapshot(data.bodies);
+      if (data.breath && data.breath.visible) {
+        setBreathUI(true, data.breath.progress, data.breath.wobbling);
+      } else {
+        setBreathUI(false);
+      }
+    });
+
+    socket.on('collision_sfx', (data) => {
+      if (state.isAuthority || !state.match || data.turnSeq !== state.match.turnSeq) return;
+      const opts = { pitchMul: data.pitchMul || 1, gainMul: data.gainMul || 1, pairKey: data.pairKey };
+      if (data.type === 'table') window.DiceAudio.tableImpact(data.relSpeed, opts);
+      else window.DiceAudio.diceImpact(data.relSpeed, opts);
+    });
+
+    socket.on('turn_timeout_force_drop', (data) => {
+      if (!state.match || data.turnSeq !== state.match.turnSeq) return;
+      if (state.isAuthority && state.phase === 'AIMING') {
+        showToast('⏰ 回合超时，已自动松手！');
+        releaseCurrentDie();
+      }
+    });
+
+    socket.on('turn_passed', (data) => {
+      window.DiceAudio.revealChime();
+      const tip = data.activeToken === state.token
+        ? `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到你！`
+        : `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到 ${data.activeName}`;
+      applyOnlineMatchTurn(data, tip);
+    });
+
+    socket.on('turn_skipped', (data) => {
+      applyOnlineMatchTurn(data, `⏭ ${data.skippedName} 已跳过，由 ${data.activeName} 接管`);
+    });
+
+    socket.on('tower_collapsed', (res) => {
+      if (state.currentRoom) state.currentRoom.bestLayers = res.bestLayers;
+      state.pendingResult = res;
+      if (state.phase !== 'COLLAPSING') {
+        state.phase = 'COLLAPSING';
+        state.collapseElapsed = 0;
+        setBreathUI(false);
+        window.DiceAudio.collapseSound();
+      }
+      showToast(`💥 ${res.loserName} 弄倒了骰塔！`);
+      updateHudUI();
+    });
+
+    socket.on('chat_message', (msg) => {
+      if (msg && !msg.system) {
+        showSpeechBubble(msg.text, msg.senderName, msg.senderAvatar);
+      } else if (msg && msg.system) {
+        showToast(msg.text);
+      }
+    });
+
+    // 预留联机互动事件与干扰技能广播钩子
+    socket.on('stack_interact', (ev) => {
+      if (!ev) return;
+      if (ev.type === 'TABLE_SLAP' && state.isAuthority && physics.diceEntries.length > 0) {
+        physics.triggerTableShake(ev.data && ev.data.intensity ? ev.data.intensity : 0.85, 420);
+        showSpeechBubble('💥 拍了拍桌子！', ev.fromName, ev.fromAvatar);
+      } else if (ev.type === 'WIND_GUST' && state.isAuthority && physics.diceEntries.length > 0) {
+        physics.applyWind(ev.data && ev.data.dir ? ev.data.dir : { x: 1, y: 0, z: 0 }, 1.1, 1000);
+        showSpeechBubble('🌬️ 吹了一口风！', ev.fromName, ev.fromAvatar);
+      }
+      state.interactHandlers.forEach((fn) => {
+        try { fn(ev); } catch (_) {}
+      });
+    });
+
+    socket.on('room_left', () => {
+      if (voiceCtrl) voiceCtrl.leave(true);
+      state.mode = 'solo';
+      state.currentRoom = null;
+      state.match = null;
+      state.pendingResult = null;
+      window.history.replaceState({}, '', window.location.pathname);
+      document.title = '来一局 · 3D 叠骰子';
+      resetSoloGame();
+      renderRoomSheet();
+    });
+
+    socket.on('error_msg', (data) => showToast(data.message || '操作失败'));
+    return socket;
+  }
+
+  async function showInvitePoster() {
+    if (!window.LaiYiJuPoster || typeof window.LaiYiJuPoster.generate !== 'function') {
+      showToast('海报组件加载中');
+      return;
+    }
+    try {
+      const code = state.currentRoom ? state.currentRoom.code : '';
+      const url = code ? `${window.location.origin}/?room=${code}` : window.location.href;
+      const dataUrl = await window.LaiYiJuPoster.generate(url, code);
+      $('poster-img').src = dataUrl;
+      const shareBtn = $('btn-poster-share');
+      if (shareBtn) shareBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
+      $('poster-modal').classList.remove('hidden');
+    } catch (_) {
+      showToast('海报生成失败');
+    }
+  }
+
+  /* ====== 输入绑定 ====== */
+  function bindInputs() {
+    const stage = $('stage-wrap');
+    let pointerMode = null; // 'aim' | 'orbit'
+    let lastX = 0, lastY = 0;
+    const activeTouches = new Map();
+    let prevPinchDist = 0;
+
+    stage.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    stage.addEventListener('mousedown', (e) => {
+      if (isOverlayOpen()) return;
+      if (e.button === 2 || (e.button === 0 && e.altKey)) {
+        pointerMode = 'orbit';
+      } else if (e.button === 0) {
+        // 观战端/非操作端：左键直接自由旋转视角围观！
+        pointerMode = (state.phase === 'AIMING' && state.isAuthority) ? 'aim' : 'orbit';
+      } else {
+        return;
+      }
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!pointerMode) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (pointerMode === 'orbit') scene3d.orbitByScreenDelta(dx, dy);
+      else if (pointerMode === 'aim' && state.phase === 'AIMING' && state.isAuthority) {
+        scene3d.nudgeAimByScreenDelta(dx, dy);
+      }
+    });
+    window.addEventListener('mouseup', () => { pointerMode = null; });
+
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      scene3d.zoomByDelta(e.deltaY);
+    }, { passive: false });
+
+    stage.addEventListener('touchstart', (e) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        activeTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+      }
+      if (activeTouches.size === 2) {
+        const pts = Array.from(activeTouches.values());
+        prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      }
+    }, { passive: true });
+
+    stage.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (activeTouches.size === 1) {
+        const t = e.changedTouches[0];
+        const prev = activeTouches.get(t.identifier);
+        if (prev) {
+          if (state.phase === 'AIMING' && state.isAuthority) {
+            scene3d.nudgeAimByScreenDelta(t.clientX - prev.x, t.clientY - prev.y);
+          } else {
+            scene3d.orbitByScreenDelta(t.clientX - prev.x, t.clientY - prev.y);
+          }
+        }
+        activeTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+      } else if (activeTouches.size >= 2) {
+        const before = Array.from(activeTouches.values());
+        const oldMidX = (before[0].x + before[1].x) * 0.5;
+        const oldMidY = (before[0].y + before[1].y) * 0.5;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (activeTouches.has(t.identifier)) activeTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+        const after = Array.from(activeTouches.values());
+        const newMidX = (after[0].x + after[1].x) * 0.5;
+        const newMidY = (after[0].y + after[1].y) * 0.5;
+        scene3d.orbitByScreenDelta(newMidX - oldMidX, newMidY - oldMidY);
+        const newDist = Math.hypot(after[1].x - after[0].x, after[1].y - after[0].y);
+        if (prevPinchDist > 0) scene3d.zoomByDelta((prevPinchDist - newDist) * 2.2);
+        prevPinchDist = newDist;
+      }
+    }, { passive: false });
+
+    const endTouch = (e) => {
+      for (let i = 0; i < e.changedTouches.length; i++) activeTouches.delete(e.changedTouches[i].identifier);
+      if (activeTouches.size < 2) prevPinchDist = 0;
+    };
+    stage.addEventListener('touchend', endTouch, { passive: true });
+    stage.addEventListener('touchcancel', endTouch, { passive: true });
+
+    // 主按钮与快捷键
+    $('btn-drop').addEventListener('click', releaseCurrentDie);
+    $('btn-rotate-90').addEventListener('click', () => {
+      window.DiceAudio.tick();
+      scene3d.rotateCameraBy90();
+    });
+    $('btn-reset').addEventListener('click', resetSoloGame);
+    $('btn-gameover-retry').addEventListener('click', () => {
+      if (state.mode === 'online' && state.socket) {
+        state.socket.emit('rematch');
+      } else {
+        resetSoloGame();
+      }
+    });
+
+    // 联机房间抽屉
+    $('btn-room-pill').addEventListener('click', () => {
+      renderRoomSheet();
+      $('room-sheet').classList.remove('hidden');
+    });
+    $('btn-room-sheet-close').addEventListener('click', () => $('room-sheet').classList.add('hidden'));
+    $('room-sheet').addEventListener('click', (e) => {
+      if (e.target.id === 'room-sheet') $('room-sheet').classList.add('hidden');
+    });
+
+    $('btn-create-room').addEventListener('click', () => {
+      saveProfile($('input-sheet-nick').value, state.avatar);
+      const sock = ensureSocket();
+      if (!sock) return;
+      state.copyAfterCreate = true;
+      const emitCreate = () => sock.emit('create_room', {});
+      if (state.socketAuthed) emitCreate();
+      else sock.once('auth_ok', emitCreate);
+    });
+
+    $('btn-join-room').addEventListener('click', () => {
+      const code = ($('input-join-code').value || '').trim().toUpperCase();
+      if (code.length < 4) {
+        showToast('请输入 4 位房号');
+        return;
+      }
+      saveProfile($('input-sheet-nick').value, state.avatar);
+      const sock = ensureSocket();
+      if (!sock) return;
+      const emitJoin = () => sock.emit('join_room', { code });
+      if (state.socketAuthed) emitJoin();
+      else sock.once('auth_ok', emitJoin);
+    });
+
+    $('btn-copy-link').addEventListener('click', () => {
+      if (!state.currentRoom) return;
+      const url = `${window.location.origin}/?room=${state.currentRoom.code}`;
+      copyText(`来一局 · 3D 叠骰子（房间 #${state.currentRoom.code}）\n${url}`).then((ok) => {
+        showToast(ok ? '已复制微信邀请链接' : url);
+      });
+    });
+    $('btn-sheet-poster').addEventListener('click', showInvitePoster);
+    $('btn-poster-open').addEventListener('click', showInvitePoster);
+    $('btn-poster-close').addEventListener('click', () => $('poster-modal').classList.add('hidden'));
+    $('poster-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'poster-modal') $('poster-modal').classList.add('hidden');
+    });
+    $('btn-poster-copy').addEventListener('click', () => {
+      const code = state.currentRoom ? state.currentRoom.code : '';
+      const url = code ? `${window.location.origin}/?room=${code}` : window.location.href;
+      copyText(url).then((ok) => showToast(ok ? '已复制邀请链接' : url));
+    });
+    $('btn-poster-share').addEventListener('click', () => {
+      const code = state.currentRoom ? state.currentRoom.code : '';
+      const url = code ? `${window.location.origin}/?room=${code}` : window.location.href;
+      if (navigator.share) {
+        navigator.share({ title: '来一局 · 3D 叠骰子', text: '快来和我轮流叠骰塔，倒了就算输！', url }).catch(() => {});
+      }
+    });
+
+    $('btn-sheet-start').addEventListener('click', () => {
+      if (state.socket) state.socket.emit('start_game');
+    });
+    $('btn-sheet-rematch').addEventListener('click', () => {
+      if (state.socket) state.socket.emit('rematch');
+      $('room-sheet').classList.add('hidden');
+    });
+    $('btn-leave-room').addEventListener('click', () => {
+      if (state.socket) state.socket.emit('leave_room');
+      $('room-sheet').classList.add('hidden');
+    });
+
+    // 快捷喊话与表情气泡
+    const chatGrid = $('quick-chat-grid');
+    chatGrid.innerHTML = QUICK_CHATS.map((t) =>
+      `<button class="quick-chip" type="button" data-text="${escapeHtml(t)}">${escapeHtml(t)}</button>`
+    ).join('');
+    chatGrid.querySelectorAll('.quick-chip').forEach((btn) => {
+      btn.onclick = () => {
+        const text = btn.dataset.text;
+        if (state.mode === 'online' && state.socket) {
+          state.socket.emit('chat_send', { text });
+        } else {
+          showSpeechBubble(text);
+        }
+        $('quick-chat-popover').classList.add('hidden');
+      };
+    });
+    $('btn-chat-quick').addEventListener('click', () => $('quick-chat-popover').classList.toggle('hidden'));
+    const sendChat = () => {
+      const v = ($('input-quick-chat').value || '').trim();
+      if (!v) return;
+      if (state.socket) state.socket.emit('chat_send', { text: v });
+      $('input-quick-chat').value = '';
+      $('quick-chat-popover').classList.add('hidden');
+    };
+    $('btn-send-chat').addEventListener('click', sendChat);
+    $('input-quick-chat').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+
+    // 语音按钮
+    const btnVoice = $('btn-voice-main');
+    const btnPtt = $('btn-voice-ptt');
+    const btnHang = $('btn-voice-hangup');
+    if (btnVoice) {
+      btnVoice.addEventListener('click', () => {
+        const vc = ensureVoiceController();
+        if (!vc) return;
+        if (vc.mode === 'idle') vc.join();
+        else if (vc.mode === 'active' || vc.mode === 'connecting') vc.toggleMute();
+      });
+    }
+    if (btnPtt) {
+      btnPtt.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const vc = ensureVoiceController();
+        if (vc) vc.startPTT();
+      });
+      const stopPtt = () => { if (voiceCtrl && voiceCtrl.recording) voiceCtrl.stopPTT(); };
+      btnPtt.addEventListener('pointerup', stopPtt);
+      btnPtt.addEventListener('pointercancel', stopPtt);
+    }
+    if (btnHang) btnHang.addEventListener('click', () => voiceCtrl && voiceCtrl.leave(false));
+
+    // 设置抽屉与音效
+    const toggleMute = () => {
+      window.DiceAudio.toggleMute();
+      updateHudUI();
+    };
+    $('btn-sound-toggle').addEventListener('click', toggleMute);
+    $('btn-drawer-sound').addEventListener('click', toggleMute);
+
+    const drawer = $('menu-drawer');
+    $('btn-menu-drawer').addEventListener('click', () => {
+      window.DiceAudio.tick();
+      $('input-drawer-nick').value = state.name;
+      drawer.classList.remove('hidden');
+    });
+    $('btn-menu-drawer-close').addEventListener('click', () => drawer.classList.add('hidden'));
+    drawer.addEventListener('click', (e) => { if (e.target === drawer) drawer.classList.add('hidden'); });
+    $('btn-drawer-nick-save').addEventListener('click', () => {
+      saveProfile($('input-drawer-nick').value, state.avatar);
+      showToast(`已保存昵称：${state.name}`);
+    });
+    $('btn-drawer-reset-best').addEventListener('click', () => {
+      state.bestLayers = 0;
+      saveBest(0);
+      updateHudUI();
+      showToast('已清空本地最高纪录');
+    });
+    $('btn-test-shake').addEventListener('click', () => {
+      drawer.classList.add('hidden');
+      if (state.mode === 'online' && state.socket) {
+        state.socket.emit('stack_interact', { type: 'TABLE_SLAP', data: { intensity: 0.9 } });
+      } else if (physics.diceEntries.length > 0) {
+        physics.triggerTableShake(1.0, 480);
+        showToast('已触发桌面震动（triggerTableShake）');
+      }
+    });
+    $('btn-test-wind').addEventListener('click', () => {
+      drawer.classList.add('hidden');
+      if (state.mode === 'online' && state.socket) {
+        state.socket.emit('stack_interact', { type: 'WIND_GUST', data: { dir: { x: 1, y: 0, z: 0.2 } } });
+      } else if (physics.diceEntries.length > 0) {
+        physics.applyWind({ x: 1, y: 0, z: 0.25 }, 1.2, 1200);
+        showToast('已触发阵风（applyWind）');
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && e.target.tagName === 'INPUT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (state.phase === 'AIMING' && state.isAuthority) releaseCurrentDie();
+        else if (state.phase === 'GAMEOVER') {
+          if (state.mode === 'online' && state.socket) state.socket.emit('rematch');
+          else resetSoloGame();
+        }
+      } else if (e.key === 'r' || e.key === 'R') {
+        window.DiceAudio.tick();
+        scene3d.rotateCameraBy90();
+      }
+    });
+
+    window.addEventListener('resize', syncAppHeight);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', syncAppHeight);
+  }
+
+  async function boot() {
+    try {
+      setProgress(15);
+      syncAppHeight();
+      if (!window.THREE) throw new Error('Three.js 未加载');
+      if (!window.RAPIER) throw new Error('Rapier3D 未加载');
+      await window.RAPIER.init();
+      setProgress(35);
+
+      physics = new window.DiceStackPhysics({
+        RAPIER: window.RAPIER,
+        onCollision: (ev) => {
+          const cfg = ev.entryA && ev.entryA.config ? ev.entryA.config : null;
+          const opts = {
+            pitchMul: cfg ? cfg.audioPitch : 1.0,
+            gainMul: cfg ? cfg.audioGain : 1.0,
+            pairKey: ev.pairKey
+          };
+          if (ev.type === 'table') window.DiceAudio.tableImpact(ev.relSpeed, opts);
+          else window.DiceAudio.diceImpact(ev.relSpeed, opts);
+
+          // 权威端同步碰撞音效给观战端
+          if (state.mode === 'online' && state.isAuthority && state.socket && state.match) {
+            state.socket.emit('collision_sfx', {
+              turnSeq: state.match.turnSeq,
+              type: ev.type,
+              relSpeed: ev.relSpeed,
+              pitchMul: opts.pitchMul,
+              gainMul: opts.gainMul,
+              pairKey: opts.pairKey
+            });
+          }
+        }
+      });
+      physics.init();
+
+      scene3d = new window.StackScene3D(
+        $('stack-stage-3d'),
+        (p) => setProgress(35 + p * 0.65),
+        (err) => showError(err.message)
+      );
+
+      // 暴露调试及扩展接口
+      window.DiceStackGame = {
+        scene: scene3d,
+        physics,
+        config: window.DiceConfigRegistry,
+        getTopFaceValue: window.getTopFaceValue,
+        triggerTableShake: (i, d) => physics.triggerTableShake(i, d),
+        applyWind: (dir, s, d) => physics.applyWind(dir, s, d),
+        reset: resetSoloGame,
+        multiplayer: {
+          sendQuickEmote: (text) => state.socket && state.socket.emit('chat_send', { text }),
+          emitInteractSkill: (type, data) => state.socket && state.socket.emit('stack_interact', { type, data }),
+          onInteractSkill: (fn) => { if (typeof fn === 'function') state.interactHandlers.add(fn); }
+        }
+      };
+
+      bindInputs();
+      prepareSoloAim();
+      setProgress(100);
+
+      // 若 URL 带有 ?room=XXXX，自动连接 Socket.IO 并进房
+      if (state.roomCodeFromUrl && typeof window.io === 'function') {
+        ensureSocket();
+      }
+
+      setTimeout(() => {
+        const splash = $('splash-screen');
+        if (splash) splash.classList.add('is-done');
+      }, 220);
+
+      lastFrameTs = performance.now();
+      requestAnimationFrame(frameLoop);
+    } catch (err) {
+      console.error(err);
+      showError(`初始化失败：${err && err.message ? err.message : String(err)}`);
+    }
+  }
+
+  boot();
+})();

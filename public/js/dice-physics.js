@@ -1,0 +1,642 @@
+(function () {
+  /**
+   * 3D 叠骰子 · Rapier3D 物理引擎封装
+   *
+   * 关键调优：
+   * 1. 圆角碰撞体：使用 roundCuboid(ih, ih, ih, r)，总外包尺寸严格等于 DIE_SIZE (0.96)
+   *    偏到边缘时会顺着倒角自然打滑、侧翻。
+   * 2. 打破绝对完美：1%–2% 随机三维质心偏移 + 松手瞬间 0.5°–1.0° 微倾角扰动与微小角速度。
+   * 3. 求解器稳定：120Hz 固定步长、16 次求解器迭代，防止叠高穿模或炸飞。
+   * 4. 低休眠阈值 + 每次落子强制唤醒全塔所有骰子。
+   * 5. 预留扩展接口：getTopFaceValue(body)、triggerTableShake()、applyWind()。
+   */
+  const DIE_SIZE = window.DiceConfigRegistry ? window.DiceConfigRegistry.DIE_SIZE : 0.96;
+  const DIE_HALF = DIE_SIZE / 2;
+  const FIXED_DT = 1 / 120;
+  const GRAVITY_Y = -9.81;
+
+  // 与 Three.js BoxGeometry r128 及【大话骰】FACE_ROTATIONS 完全一致的局部面法线映射
+  // 0:+X(3), 1:-X(4), 2:+Y(1), 3:-Y(6), 4:+Z(2), 5:-Z(5)
+  const LOCAL_FACES = [
+    { value: 3, n: [1, 0, 0] },
+    { value: 4, n: [-1, 0, 0] },
+    { value: 1, n: [0, 1, 0] },
+    { value: 6, n: [0, -1, 0] },
+    { value: 2, n: [0, 0, 1] },
+    { value: 5, n: [0, 0, -1] }
+  ];
+
+  function randRange(lo, hi) {
+    return lo + Math.random() * (hi - lo);
+  }
+
+  function randomUnitVec3() {
+    const z = randRange(-1, 1);
+    const phi = randRange(0, Math.PI * 2);
+    const r = Math.sqrt(Math.max(0, 1 - z * z));
+    return { x: r * Math.cos(phi), y: z, z: r * Math.sin(phi) };
+  }
+
+  function rotateVecByQuat(v, q) {
+    const x = v.x, y = v.y, z = v.z;
+    const qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+    const ix = qw * x + qy * z - qz * y;
+    const iy = qw * y + qz * x - qx * z;
+    const iz = qw * z + qx * y - qy * x;
+    const iw = -qx * x - qy * y - qz * z;
+    return {
+      x: ix * qw + iw * -qx + iy * -qz - iz * -qy,
+      y: iy * qw + iw * -qy + iz * -qx - ix * -qz,
+      z: iz * qw + iw * -qz + ix * -qy - iy * -qx
+    };
+  }
+
+  function quatMul(a, b) {
+    return {
+      x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+      y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+      z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+      w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    };
+  }
+
+  function quatNormalize(q) {
+    const len = Math.hypot(q.x, q.y, q.z, q.w) || 1;
+    return { x: q.x / len, y: q.y / len, z: q.z / len, w: q.w / len };
+  }
+
+  function quatFromAxisAngle(axis, angleRad) {
+    const half = angleRad * 0.5;
+    const s = Math.sin(half);
+    return quatNormalize({
+      x: axis.x * s,
+      y: axis.y * s,
+      z: axis.z * s,
+      w: Math.cos(half)
+    });
+  }
+
+  function crossVec(a, b) {
+    return {
+      x: a.y * b.z - a.z * b.y,
+      y: a.z * b.x - a.x * b.z,
+      z: a.x * b.y - a.y * b.x
+    };
+  }
+
+  function pointVelocity(body, worldPt) {
+    const lv = body.linvel();
+    const av = body.angvel();
+    const p = body.translation();
+    const r = { x: worldPt.x - p.x, y: worldPt.y - p.y, z: worldPt.z - p.z };
+    const wxr = crossVec(av, r);
+    return { x: lv.x + wxr.x, y: lv.y + wxr.y, z: lv.z + wxr.z };
+  }
+
+  /**
+   * 落地后读取朝上点数的通用工具函数（供当前判定及后续玩法扩展直接调用）
+   * @param {RAPIER.RigidBody} body
+   * @returns {number} 1 ~ 6
+   */
+  function getTopFaceValue(body) {
+    if (!body) return 1;
+    const q = typeof body.rotation === 'function' ? body.rotation() : body;
+    let bestVal = 1;
+    let bestY = -Infinity;
+    for (let i = 0; i < LOCAL_FACES.length; i++) {
+      const f = LOCAL_FACES[i];
+      const worldN = rotateVecByQuat({ x: f.n[0], y: f.n[1], z: f.n[2] }, q);
+      if (worldN.y > bestY) {
+        bestY = worldN.y;
+        bestVal = f.value;
+      }
+    }
+    return bestVal;
+  }
+
+  class DiceStackPhysics {
+    constructor(options = {}) {
+      this.RAPIER = options.RAPIER || window.RAPIER;
+      this.onCollision = options.onCollision || null;
+      this.onNonBaseTableHit = options.onNonBaseTableHit || null;
+      this.fixedDt = options.fixedDt || FIXED_DT;
+      this.accumulator = 0;
+      this.world = null;
+      this.eventQueue = null;
+      this.tableCollider = null;
+      this.tableBody = null;
+      this.diceEntries = []; // { index, id, body, collider, config, comOffset, initialUpLocal, hasCollided, touchedTable, tiltOver45Timer }
+      this.colliderToEntry = new Map();
+      this.didNonBaseTouchTable = false;
+      this.activeShake = null; // { intensity, elapsed, duration, phase }
+      this.activeWind = null;  // { dir, strength, elapsed, duration }
+      this._idSeq = 1;
+    }
+
+    init() {
+      const RAPIER = this.RAPIER;
+      if (!RAPIER) {
+        throw new Error('Rapier3D 尚未初始化');
+      }
+      this.world = new RAPIER.World({ x: 0.0, y: GRAVITY_Y, z: 0.0 });
+      this.eventQueue = new RAPIER.EventQueue(true);
+
+      // 固定时间步长 1/120s & 求解器迭代 16 次（防高塔底层穿模或高频炸飞）
+      this.world.timestep = this.fixedDt;
+      if ('numSolverIterations' in this.world) {
+        this.world.numSolverIterations = 16;
+      }
+      if ('numInternalPgsIterations' in this.world) {
+        this.world.numInternalPgsIterations = 4;
+      }
+
+      // 构建桌面静态刚体（顶面精确位于 y = 0.0）
+      const tableBodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0);
+      this.tableBody = this.world.createRigidBody(tableBodyDesc);
+      const tableColDesc = RAPIER.ColliderDesc.cylinder(0.5, 10.5)
+        .setFriction(0.50)
+        .setRestitution(0.06)
+        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+      if (RAPIER.CoefficientCombineRule) {
+        tableColDesc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+        tableColDesc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average);
+      }
+      this.tableCollider = this.world.createCollider(tableColDesc, this.tableBody);
+
+      this.diceEntries = [];
+      this.colliderToEntry.clear();
+      this.didNonBaseTouchTable = false;
+      this.activeShake = null;
+      this.activeWind = null;
+      this.accumulator = 0;
+    }
+
+    reset() {
+      if (this.world) {
+        this.world.free();
+      }
+      if (this.eventQueue) {
+        this.eventQueue.free();
+      }
+      this.init();
+    }
+
+    /**
+     * 释放一颗新的动态圆角骰子
+     */
+    spawnDroppedDie(params) {
+      const RAPIER = this.RAPIER;
+      const cfg = params.config || window.DiceConfigRegistry.getDiceConfig('normal');
+      const pos = params.position;
+      const baseQuat = quatNormalize(params.quaternion);
+      const initLinVel = params.linearVelocity || { x: 0, y: 0, z: 0 };
+
+      // 记录放置前的局部“朝上”轴（用于精确计算相对直立状态的倾角）
+      const invBase = { x: -baseQuat.x, y: -baseQuat.y, z: -baseQuat.z, w: baseQuat.w };
+      const initialUpLocal = rotateVecByQuat({ x: 0, y: 1, z: 0 }, invBase);
+
+      // 松手瞬间 0.5° ~ 1.0° 微小随机倾角扰动，打破绝对完美垂直叠罗汉
+      const tiltMin = cfg.releaseTiltDegRange ? cfg.releaseTiltDegRange[0] : 0.5;
+      const tiltMax = cfg.releaseTiltDegRange ? cfg.releaseTiltDegRange[1] : 1.0;
+      const tiltDeg = randRange(tiltMin, tiltMax);
+      const tiltRad = (tiltDeg * Math.PI) / 180;
+      const hAng = randRange(0, Math.PI * 2);
+      const tiltAxis = { x: Math.cos(hAng), y: 0, z: Math.sin(hAng) };
+      const perturbQ = quatFromAxisAngle(tiltAxis, tiltRad);
+      const finalQuat = quatNormalize(quatMul(perturbQ, baseQuat));
+
+      const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(pos.x, pos.y, pos.z)
+        .setRotation(finalQuat)
+        .setLinearDamping(cfg.linearDamping != null ? cfg.linearDamping : 0.04)
+        .setAngularDamping(cfg.angularDamping != null ? cfg.angularDamping : 0.09)
+        .setCcdEnabled(true)
+        .setCanSleep(true);
+
+      const body = this.world.createRigidBody(bodyDesc);
+
+      // 关键：严禁纯直角 Box！使用 roundCuboid 倒角碰撞体，外包总尺寸 = 2 * (ih + r) = DIE_SIZE (0.96)
+      const r = Math.max(0.06, Math.min(DIE_HALF * 0.45, cfg.bevelRadius || 0.165));
+      const ih = DIE_HALF - r;
+
+      // 1% ~ 2% 随机三维质心偏移（仅偏移物理质心，视觉外壳保持对称）
+      const comMin = cfg.comOffsetRange ? cfg.comOffsetRange[0] : 0.01;
+      const comMax = cfg.comOffsetRange ? cfg.comOffsetRange[1] : 0.02;
+      const comMag = randRange(comMin, comMax) * DIE_SIZE;
+      const comDir = randomUnitVec3();
+      const comOffset = {
+        x: comDir.x * comMag,
+        y: comDir.y * comMag,
+        z: comDir.z * comMag
+      };
+      const mass = cfg.mass || 1.0;
+      const inertia = (1 / 6) * mass * DIE_SIZE * DIE_SIZE;
+
+      const colDesc = RAPIER.ColliderDesc.roundCuboid(ih, ih, ih, r)
+        .setFriction(cfg.friction != null ? cfg.friction : 0.45)
+        .setRestitution(cfg.restitution != null ? cfg.restitution : 0.08)
+        .setMassProperties(
+          mass,
+          comOffset,
+          { x: inertia, y: inertia, z: inertia },
+          { x: 0, y: 0, z: 0, w: 1 }
+        )
+        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+
+      if (RAPIER.CoefficientCombineRule) {
+        colDesc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+        colDesc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average);
+      }
+
+      const collider = this.world.createCollider(colDesc, body);
+
+      // 叠加微小初始线速度（含手抖惯性）与极小角速度扰动
+      const angLim = cfg.releaseAngVelRange != null ? cfg.releaseAngVelRange : 0.06;
+      body.setLinvel({ x: initLinVel.x, y: initLinVel.y, z: initLinVel.z }, true);
+      body.setAngvel({
+        x: randRange(-angLim, angLim),
+        y: randRange(-angLim * 0.6, angLim * 0.6),
+        z: randRange(-angLim, angLim)
+      }, true);
+
+      // 强制唤醒整座塔的所有骰子，确保冲击真实传递到底座
+      this.wakeUpTower();
+
+      const entry = {
+        index: this.diceEntries.length,
+        id: params.id != null ? Number(params.id) : this._idSeq++,
+        body,
+        collider,
+        config: cfg,
+        comOffset,
+        releaseTiltDeg: tiltDeg,
+        initialUpLocal,
+        hasCollided: false,
+        touchedTable: false,
+        tiltOver45Timer: 0,
+        lastTopValue: getTopFaceValue(body)
+      };
+      if (params.id != null && Number(params.id) >= this._idSeq) {
+        this._idSeq = Number(params.id) + 1;
+      }
+      this.diceEntries.push(entry);
+      this.colliderToEntry.set(collider.handle, entry);
+      return entry;
+    }
+
+    /**
+     * 导出当前全塔所有骰子静止后的精确位姿快照（用于 TURN_PASSED 回合交接防漂移）
+     */
+    exportSettledSnapshot() {
+      const round = (v) => Number((Number(v) || 0).toFixed(5));
+      return this.diceEntries.map((e) => {
+        const p = e.body.translation();
+        const q = e.body.rotation();
+        return {
+          id: e.id,
+          index: e.index,
+          configId: (e.config && e.config.id) || 'normal',
+          faceValue: getTopFaceValue(e.body),
+          p: [round(p.x), round(p.y), round(p.z)],
+          q: [round(q.x), round(q.y), round(q.z), round(q.w)],
+          initialUpLocal: [
+            round(e.initialUpLocal.x),
+            round(e.initialUpLocal.y),
+            round(e.initialUpLocal.z)
+          ],
+          comOffset: [
+            round(e.comOffset.x),
+            round(e.comOffset.y),
+            round(e.comOffset.z)
+          ]
+        };
+      });
+    }
+
+    /**
+     * 导出下落与晃动期间 20~30Hz 广播用的紧凑刚体位姿数组
+     */
+    exportLiveBodies() {
+      const round = (v) => Number((Number(v) || 0).toFixed(4));
+      return this.diceEntries.map((e) => {
+        const p = e.body.translation();
+        const q = e.body.rotation();
+        return [
+          e.id,
+          round(p.x), round(p.y), round(p.z),
+          round(q.x), round(q.y), round(q.z), round(q.w),
+          (e.config && e.config.id) || 'normal'
+        ];
+      });
+    }
+
+    /**
+     * 下一位玩家接管回合前，用权威静止快照强制重建并校准所有刚体位姿（零速度静止）
+     */
+    loadSettledSnapshot(snapshot) {
+      this.reset();
+      if (!Array.isArray(snapshot) || snapshot.length === 0) return;
+
+      const RAPIER = this.RAPIER;
+      let maxId = 0;
+      for (let i = 0; i < snapshot.length; i++) {
+        const item = snapshot[i];
+        const cfg = window.DiceConfigRegistry.getDiceConfig(item.configId || 'normal');
+        const p = item.p || [0, DIE_HALF + i * DIE_SIZE, 0];
+        const q = quatNormalize({
+          x: (item.q && item.q[0]) || 0,
+          y: (item.q && item.q[1]) || 0,
+          z: (item.q && item.q[2]) || 0,
+          w: item.q && item.q[3] != null ? item.q[3] : 1
+        });
+
+        const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(p[0], p[1], p[2])
+          .setRotation(q)
+          .setLinearDamping(cfg.linearDamping != null ? cfg.linearDamping : 0.04)
+          .setAngularDamping(cfg.angularDamping != null ? cfg.angularDamping : 0.09)
+          .setCcdEnabled(true)
+          .setCanSleep(true);
+        const body = this.world.createRigidBody(bodyDesc);
+
+        const r = Math.max(0.06, Math.min(DIE_HALF * 0.45, cfg.bevelRadius || 0.165));
+        const ih = DIE_HALF - r;
+        const comOffset = item.comOffset
+          ? { x: item.comOffset[0], y: item.comOffset[1], z: item.comOffset[2] }
+          : { x: 0, y: 0, z: 0 };
+        const mass = cfg.mass || 1.0;
+        const inertia = (1 / 6) * mass * DIE_SIZE * DIE_SIZE;
+
+        const colDesc = RAPIER.ColliderDesc.roundCuboid(ih, ih, ih, r)
+          .setFriction(cfg.friction != null ? cfg.friction : 0.45)
+          .setRestitution(cfg.restitution != null ? cfg.restitution : 0.08)
+          .setMassProperties(
+            mass,
+            comOffset,
+            { x: inertia, y: inertia, z: inertia },
+            { x: 0, y: 0, z: 0, w: 1 }
+          )
+          .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+
+        if (RAPIER.CoefficientCombineRule) {
+          colDesc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+          colDesc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average);
+        }
+        const collider = this.world.createCollider(colDesc, body);
+        body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+        body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+
+        const id = item.id != null ? Number(item.id) : i + 1;
+        if (id > maxId) maxId = id;
+
+        const initialUpLocal = item.initialUpLocal
+          ? { x: item.initialUpLocal[0], y: item.initialUpLocal[1], z: item.initialUpLocal[2] }
+          : rotateVecByQuat({ x: 0, y: 1, z: 0 }, { x: -q.x, y: -q.y, z: -q.z, w: q.w });
+
+        const entry = {
+          index: i,
+          id,
+          body,
+          collider,
+          config: cfg,
+          comOffset,
+          releaseTiltDeg: 0,
+          initialUpLocal,
+          hasCollided: true,
+          touchedTable: i === 0,
+          tiltOver45Timer: 0,
+          lastTopValue: item.faceValue || getTopFaceValue(body)
+        };
+        this.diceEntries.push(entry);
+        this.colliderToEntry.set(collider.handle, entry);
+      }
+      this._idSeq = maxId + 1;
+      this.didNonBaseTouchTable = false;
+    }
+
+    wakeUpTower() {
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const b = this.diceEntries[i].body;
+        if (b && typeof b.wakeUp === 'function') {
+          b.wakeUp();
+        }
+      }
+    }
+
+    // 在稳定性检测与外力期间持续保证整座塔保持低阈值活跃感知
+    _applyEnvironmentForces(subDt) {
+      if (this.activeShake) {
+        this.activeShake.elapsed += subDt;
+        const t = this.activeShake.elapsed / this.activeShake.duration;
+        if (t >= 1) {
+          this.activeShake = null;
+        } else {
+          const decay = 1 - t;
+          const phase = this.activeShake.elapsed * 46;
+          const fx = Math.sin(phase) * decay * this.activeShake.intensity * 1.45;
+          const fz = Math.cos(phase * 0.77 + 1.1) * decay * this.activeShake.intensity * 1.1;
+          for (let i = 0; i < this.diceEntries.length; i++) {
+            const entry = this.diceEntries[i];
+            const b = entry.body;
+            b.wakeUp();
+            const hFactor = i === 0 ? 1.0 : 0.7 + Math.min(0.6, i * 0.08);
+            b.applyImpulse({ x: fx * subDt * hFactor * 14, y: 0, z: fz * subDt * hFactor * 14 }, true);
+          }
+        }
+      }
+
+      if (this.activeWind) {
+        this.activeWind.elapsed += subDt;
+        const t = this.activeWind.elapsed / this.activeWind.duration;
+        if (t >= 1) {
+          this.activeWind = null;
+        } else {
+          const env = Math.sin(t * Math.PI); // 平滑阵风包络
+          const dir = this.activeWind.dir;
+          const str = this.activeWind.strength * env;
+          for (let i = 0; i < this.diceEntries.length; i++) {
+            const entry = this.diceEntries[i];
+            const b = entry.body;
+            b.wakeUp();
+            const y = Math.max(0.4, b.translation().y);
+            const hMul = 0.85 + Math.min(2.2, y * 0.32);
+            const imp = str * hMul * subDt * 4.2;
+            b.applyImpulse({ x: dir.x * imp, y: dir.y * imp, z: dir.z * imp }, true);
+            // 侧风作用在骰子上半部产生的微倾覆力矩
+            const torqueScale = imp * DIE_HALF * 0.38;
+            b.applyTorqueImpulse({
+              x: -dir.z * torqueScale,
+              y: 0,
+              z: dir.x * torqueScale
+            }, true);
+          }
+        }
+      }
+    }
+
+    /**
+     * 预留外力接口 1：触发桌面震动
+     */
+    triggerTableShake(intensity = 1.0, durationMs = 450) {
+      this.wakeUpTower();
+      this.activeShake = {
+        intensity: Math.max(0.1, intensity),
+        elapsed: 0,
+        duration: Math.max(0.1, durationMs / 1000)
+      };
+    }
+
+    /**
+     * 预留外力接口 2：施加持续阵风
+     */
+    applyWind(direction = { x: 1, y: 0, z: 0 }, strength = 1.0, durationMs = 1200) {
+      const len = Math.hypot(direction.x || 0, direction.y || 0, direction.z || 0) || 1;
+      this.wakeUpTower();
+      this.activeWind = {
+        dir: {
+          x: (direction.x || 0) / len,
+          y: (direction.y || 0) / len,
+          z: (direction.z || 0) / len
+        },
+        strength: Math.max(0.05, strength),
+        elapsed: 0,
+        duration: Math.max(0.15, durationMs / 1000)
+      };
+    }
+
+    step(dt, options = {}) {
+      const keepAwake = !!options.keepAwake;
+      const clampedDt = Math.min(0.05, Math.max(0, dt));
+      this.accumulator += clampedDt;
+
+      let steps = 0;
+      const maxSteps = 8;
+      while (this.accumulator >= this.fixedDt && steps < maxSteps) {
+        if (keepAwake) {
+          this.wakeUpTower();
+        }
+        this._applyEnvironmentForces(this.fixedDt);
+        this.world.step(this.eventQueue);
+        this._drainCollisions();
+        this.accumulator -= this.fixedDt;
+        steps++;
+      }
+      if (steps === maxSteps) {
+        this.accumulator = 0;
+      }
+    }
+
+    _drainCollisions() {
+      const tableHandle = this.tableCollider ? this.tableCollider.handle : -1;
+      this.eventQueue.drainCollisionEvents((h1, h2, started) => {
+        if (!started) return;
+        const e1 = this.colliderToEntry.get(h1);
+        const e2 = this.colliderToEntry.get(h2);
+        const isTable1 = h1 === tableHandle;
+        const isTable2 = h2 === tableHandle;
+
+        if ((isTable1 && e2) || (isTable2 && e1)) {
+          const entry = e1 || e2;
+          entry.hasCollided = true;
+          entry.touchedTable = true;
+          const pos = entry.body.translation();
+          const v = pointVelocity(entry.body, { x: pos.x, y: 0, z: pos.z });
+          const relSpeed = Math.hypot(v.x, v.y, v.z);
+
+          if (entry.index > 0) {
+            this.didNonBaseTouchTable = true;
+            if (this.onNonBaseTableHit) {
+              this.onNonBaseTableHit(entry, relSpeed);
+            }
+          }
+          if (this.onCollision) {
+            this.onCollision({
+              type: 'table',
+              entryA: entry,
+              entryB: null,
+              relSpeed,
+              pairKey: `t_${entry.id}`
+            });
+          }
+        } else if (e1 && e2) {
+          e1.hasCollided = true;
+          e2.hasCollided = true;
+          const p1 = e1.body.translation();
+          const p2 = e2.body.translation();
+          const mid = {
+            x: (p1.x + p2.x) * 0.5,
+            y: (p1.y + p2.y) * 0.5,
+            z: (p1.z + p2.z) * 0.5
+          };
+          const v1 = pointVelocity(e1.body, mid);
+          const v2 = pointVelocity(e2.body, mid);
+          const relSpeed = Math.hypot(v1.x - v2.x, v1.y - v2.y, v1.z - v2.z);
+
+          const lo = Math.min(e1.id, e2.id);
+          const hi = Math.max(e1.id, e2.id);
+          if (this.onCollision) {
+            this.onCollision({
+              type: 'dice',
+              entryA: e1,
+              entryB: e2,
+              relSpeed,
+              pairKey: `d_${lo}_${hi}`
+            });
+          }
+        }
+      });
+    }
+
+    /**
+     * 计算某颗骰子相对于其放置直立轴的倾斜角度（度）
+     */
+    getTiltAngleDeg(entry) {
+      if (!entry || !entry.body) return 0;
+      const q = entry.body.rotation();
+      const upWorld = rotateVecByQuat(entry.initialUpLocal, q);
+      const dot = Math.max(-1, Math.min(1, upWorld.y));
+      return (Math.acos(dot) * 180) / Math.PI;
+    }
+
+    /**
+     * 读取当前塔顶承接面的精确高度（若无骰子则为 0）
+     */
+    getTowerTopY() {
+      if (this.diceEntries.length === 0) return 0;
+      let maxY = 0;
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const y = this.diceEntries[i].body.translation().y + DIE_HALF;
+        if (y > maxY) maxY = y;
+      }
+      return maxY;
+    }
+
+    getTowerCenterXZ() {
+      if (this.diceEntries.length === 0) return { x: 0, z: 0 };
+      const top = this.diceEntries[this.diceEntries.length - 1];
+      const p = top.body.translation();
+      return { x: p.x, z: p.z };
+    }
+
+    getAllMotionStats() {
+      let maxLin = 0;
+      let maxAng = 0;
+      let maxTiltDeg = 0;
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        const lv = e.body.linvel();
+        const av = e.body.angvel();
+        const ls = Math.hypot(lv.x, lv.y, lv.z);
+        const as = Math.hypot(av.x, av.y, av.z);
+        const tilt = this.getTiltAngleDeg(e);
+        if (ls > maxLin) maxLin = ls;
+        if (as > maxAng) maxAng = as;
+        if (tilt > maxTiltDeg) maxTiltDeg = tilt;
+      }
+      return { maxLin, maxAng, maxTiltDeg };
+    }
+  }
+
+  window.DiceStackPhysics = DiceStackPhysics;
+  window.getTopFaceValue = getTopFaceValue;
+})();

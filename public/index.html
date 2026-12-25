@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#030d28" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <title>来一局 · 3D 叠骰子</title>
+  <link rel="stylesheet" href="css/stack.css" />
+</head>
+<body>
+  <div id="app-root">
+    <!-- 3D 舞台 -->
+    <div id="stage-wrap">
+      <div id="stack-stage-3d"></div>
+      <!-- 快捷喊话/表情漂浮气泡层（复用【大话骰】） -->
+      <div id="speech-bubble-layer" class="speech-bubble-layer" aria-hidden="true"></div>
+    </div>
+
+    <!-- 顶部透明悬浮 HUD（继承【大话骰】香槟金磨砂胶囊体系） -->
+    <header class="top-hud">
+      <div class="top-left-group">
+        <button id="btn-room-pill" class="room-pill is-online" type="button" title="创建或加入多人联机房">🎲 单机 · 联机</button>
+        <button id="btn-poster-open" class="btn-top-share" type="button" aria-label="邀请好友同桌叠塔" title="邀请好友同桌叠塔">📤</button>
+        <div id="voice-ctrl-wrap" class="voice-ctrl-wrap hidden">
+          <button id="btn-voice-main" class="btn-voice-main" type="button">🎙️ 连麦</button>
+          <button id="btn-voice-ptt" class="btn-voice-ptt" type="button">按住说话</button>
+          <button id="btn-voice-hangup" class="btn-voice-hangup hidden" type="button" aria-label="退出语音">✕</button>
+        </div>
+        <div class="best-pill" id="hud-best-pill">🏆 <span id="hud-best-num">0</span> 层</div>
+      </div>
+
+      <div class="wx-capsule" role="group">
+        <button id="btn-sound-toggle" class="wx-cap-btn" type="button" aria-label="音效开关" title="音效开关">🔊</button>
+        <span class="wx-cap-div" aria-hidden="true"></span>
+        <button id="btn-menu-drawer" class="wx-cap-btn" type="button" aria-label="设置与规则" title="设置与规则">•••</button>
+      </div>
+    </header>
+
+    <!-- 顶部中央：联机回合栏 + 15s 倒计时 / 屏息稳定进度条 / 操作微提示 -->
+    <div class="top-center-stack">
+      <!-- 联机回合头像席位与状态栏 -->
+      <div id="online-turn-bar" class="online-turn-bar hidden">
+        <div id="online-seats-strip" class="online-seats-strip"></div>
+        <div class="online-turn-row">
+          <span id="online-turn-text" class="online-turn-text">等待开局…</span>
+          <span id="turn-timer-badge" class="turn-timer-badge hidden">15s</span>
+        </div>
+      </div>
+
+      <!-- 实时语音声波徽章（复用【大话骰】） -->
+      <div id="voice-wave-badge" class="voice-wave-badge hidden" aria-live="polite">
+        <span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="voice-wave-name" class="voice-wave-name"></span>
+      </div>
+
+      <!-- 1.5s 屏息稳定进度胶囊 -->
+      <div id="breath-pill" class="breath-pill hidden" aria-live="polite">
+        <div class="breath-top">
+          <span id="breath-label" class="breath-label">屏息稳住…</span>
+          <span id="breath-timer" class="breath-timer">1.5s</span>
+        </div>
+        <div class="breath-track">
+          <div id="breath-fill" class="breath-fill"></div>
+        </div>
+      </div>
+
+      <div id="aim-hint-pill" class="aim-hint-pill">左键/单指瞄准 · 右键/双指转视角 · 空格松手</div>
+    </div>
+
+    <!-- 底部超紧凑控制坞 -->
+    <footer class="bottom-dock">
+      <!-- 已稳固层数朝上点数迷你白陶骰条 -->
+      <div id="dice-result-strip" class="dice-result-strip is-hidden">
+        <span class="strip-label">已叠</span>
+        <div id="mini-dice-row" class="mini-dice-row"></div>
+        <span id="pattern-badge" class="pattern-badge">0 层</span>
+      </div>
+
+      <!-- 底部极简操作行 -->
+      <div class="dock-actions">
+        <button id="btn-chat-quick" class="btn-glass-circle hidden" type="button" aria-label="快捷喊话" title="快捷喊话 / 表情">💬</button>
+        <button id="btn-rotate-90" class="btn-glass-pill" type="button" title="顺滑旋转视角 90° (快捷键 R)">↻ 90°</button>
+        <button id="btn-drop" class="btn-coral-main" type="button">松手放置</button>
+        <button id="btn-reset" class="btn-glass-circle" type="button" aria-label="重新开始" title="重新开始">↺</button>
+      </div>
+    </footer>
+
+    <!-- 快捷喊话 / 互动表情弹出层（复用【大话骰】） -->
+    <div id="quick-chat-popover" class="quick-chat-popover hidden">
+      <div id="quick-chat-grid" class="quick-chat-grid"></div>
+      <div class="quick-chat-input-row">
+        <input id="input-quick-chat" type="text" maxlength="40" placeholder="发一句喊话…" />
+        <button id="btn-send-chat" type="button">发送</button>
+      </div>
+    </div>
+
+    <!-- 多人联机房间抽屉（复用【大话骰】房间创建/加入/座位/邀请流程） -->
+    <div id="room-sheet" class="sheet-backdrop hidden">
+      <div class="glass-sheet scrollable-sheet">
+        <div class="sheet-head">
+          <span id="room-sheet-title" class="sheet-title">多人联机 · 轮流叠塔</span>
+          <button id="btn-room-sheet-close" class="sheet-close" type="button">✕</button>
+        </div>
+
+        <div id="room-sheet-solo" class="sheet-body">
+          <div class="profile-mini-row">
+            <div id="sheet-avatar-pick" class="avatar-pick-row"></div>
+            <input id="input-sheet-nick" class="sheet-nick-input" type="text" maxlength="16" placeholder="输入你的昵称" />
+          </div>
+          <button id="btn-create-room" class="sheet-primary-btn" type="button">创建联机房（2～6人）并复制邀请</button>
+          <div class="join-row">
+            <input id="input-join-code" type="text" maxlength="4" autocapitalize="characters" placeholder="输入4位房号" />
+            <button id="btn-join-room" class="sheet-gold-btn" type="button">加入</button>
+          </div>
+          <div id="offline-socket-tip" class="rule-tip hidden">当前未连接联机服务，请运行 <code>start_dice_stack.bat</code> 后通过 <code>http://localhost:3080</code> 打开。</div>
+        </div>
+
+        <div id="room-sheet-online" class="sheet-body hidden">
+          <div class="room-code-card">
+            <span id="sheet-room-code" class="sheet-room-code">#----</span>
+            <div class="room-code-btns">
+              <button id="btn-copy-link" class="sheet-gold-btn" type="button">复制链接</button>
+              <button id="btn-sheet-poster" class="sheet-sub-btn" type="button">海报</button>
+            </div>
+          </div>
+          <div class="drawer-label" id="sheet-seat-count">牌桌成员（1/6）</div>
+          <div id="sheet-seats" class="sheet-seats"></div>
+          <div class="sheet-host-row">
+            <button id="btn-sheet-start" class="sheet-primary-btn hidden" type="button">开始对局</button>
+            <button id="btn-sheet-rematch" class="sheet-primary-btn hidden" type="button">再来一局</button>
+          </div>
+          <div class="sheet-wait-hint hidden" id="sheet-wait-hint">⏳ 等待房主开始对局…（需至少 2 人）</div>
+          <div class="sheet-footer-row">
+            <button id="btn-leave-room" class="sheet-sub-btn" type="button">退出房间（切回单机）</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧磨砂设置 / 规则 / 扩展接口抽屉 -->
+    <div id="menu-drawer" class="drawer-backdrop hidden">
+      <aside class="glass-drawer scrollable-sheet">
+        <div class="sheet-head">
+          <span class="sheet-title">设置与规则</span>
+          <button id="btn-menu-drawer-close" class="sheet-close" type="button">✕</button>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-label">我的昵称</div>
+          <div class="join-row">
+            <input id="input-drawer-nick" type="text" maxlength="16" placeholder="输入你的昵称" />
+            <button id="btn-drawer-nick-save" class="sheet-gold-btn" type="button">保存</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-label">游戏规则（倒了就算输）</div>
+          <div class="rule-list">
+            <div class="rule-item">1. 左键/单指拖动瞄准（联机观战时为自由旋转视角），下方香槟金光斑对齐承接面。</div>
+            <div class="rule-item">2. 右键/双指旋转视角，或点「↻ 90°」从侧面确认对齐。</div>
+            <div class="rule-item">3. 松手后进入 <b>1.5 秒屏息稳定期</b>；联机模式每回合限 <b>15 秒</b>，超时自动松手。</div>
+            <div class="rule-item">4. 触碰桌面（第 1 颗除外）、中心跌破上层顶面、或倾斜超 45° 持续 0.5 秒即判负。</div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <button id="btn-drawer-sound" class="drawer-row-btn" type="button">
+            <span>骨瓷碰撞音效</span>
+            <span id="drawer-sound-val" class="drawer-pill-val">开</span>
+          </button>
+          <button id="btn-drawer-reset-best" class="drawer-row-btn" type="button">
+            <span>清空本地最高纪录</span>
+            <span id="drawer-best-val" class="drawer-pill-val">0 层</span>
+          </button>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-label">物理状态（Rapier3D 圆角倒角）</div>
+          <div class="stat-grid">
+            <div class="stat-box">
+              <span class="stat-k">当前骰型</span>
+              <span class="stat-v" id="diag-dice-type">普通骨瓷骰</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-k">摩擦 / 弹性</span>
+              <span class="stat-v">0.45 / 0.08</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-k">手抖幅度</span>
+              <span class="stat-v" id="diag-tremor">0.008</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-k">当前倾角</span>
+              <span class="stat-v" id="diag-tilt">0.0°</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-label">预留外力 / 互动接口测试</div>
+          <div class="ext-btn-row">
+            <button id="btn-test-shake" class="sheet-sub-btn" type="button">震动桌面</button>
+            <button id="btn-test-wind" class="sheet-sub-btn" type="button">吹一阵风</button>
+          </div>
+          <div class="rule-tip">后续可在 <code>dice-config.js</code> 扩展重铁/冰块/橡胶/偏心骰，或通过 <code>stack_interact</code> 扩展干扰拍桌技能。</div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- 倒塌结算弹窗（同系列深蓝丝绒 + 香槟金箔粒子） -->
+    <div id="gameover-modal" class="victory-backdrop hidden" role="dialog" aria-label="本局结算">
+      <canvas id="victory-fx-canvas" class="victory-fx-canvas" aria-hidden="true"></canvas>
+      <div class="victory-card scrollable-sheet">
+        <div class="victory-glow" aria-hidden="true"></div>
+        <div class="victory-emblem">
+          <img class="victory-logo" src="assets/logo.png" alt="来一局" />
+        </div>
+        <div id="gameover-title" class="victory-title">骰塔倒塌</div>
+        <div id="gameover-sub" class="victory-sub">本局稳住 0 层</div>
+        <div id="gameover-reason" class="victory-verdict">重心失衡</div>
+
+        <div class="summary-stats">
+          <div class="sum-chip">
+            <span class="sum-k">本局层数</span>
+            <span class="sum-v" id="sum-layers">0</span>
+          </div>
+          <div class="sum-chip">
+            <span class="sum-k">历史最高</span>
+            <span class="sum-v" id="sum-best">0</span>
+          </div>
+        </div>
+
+        <div id="gameover-dice-list" class="gameover-dice-list hidden"></div>
+
+        <div class="victory-actions">
+          <button id="btn-gameover-retry" class="victory-primary-btn" type="button">再来一局</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 邀请二维码海报弹窗（复用【大话骰】） -->
+    <div id="poster-modal" class="poster-modal hidden" role="dialog" aria-label="邀请好友">
+      <div class="poster-dialog">
+        <img id="poster-img" class="poster-img" alt="来一局 · 叠骰子邀请海报" />
+        <div class="poster-hint">长按海报即可转发微信好友或保存到相册</div>
+        <div class="poster-actions">
+          <button id="btn-poster-copy" class="sheet-gold-btn" type="button">复制邀请链接</button>
+          <button id="btn-poster-share" class="sheet-primary-btn hidden" type="button">系统分享</button>
+          <button id="btn-poster-close" class="sheet-sub-btn" type="button">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 专属 Logo 启动加载页 + 鎏金进度条 -->
+    <div id="splash-screen" class="splash-screen">
+      <div class="splash-inner">
+        <div class="splash-logo-wrap">
+          <img class="splash-logo" src="assets/logo.png" alt="来一局" />
+        </div>
+        <div class="splash-brand">叠骰子</div>
+        <div class="splash-progress-track">
+          <div id="splash-progress-fill" class="splash-progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 顶部错误诊断 -->
+    <div id="error-banner" class="webgl-error-banner hidden" role="alert"></div>
+
+    <!-- 顶部轻提示 -->
+    <div id="toast-host" class="toast-host" aria-live="polite"></div>
+  </div>
+
+  <audio id="voice-remote-audio" autoplay playsinline webkit-playsinline style="display:none"></audio>
+
+  <script src="libs/three.min.js"></script>
+  <script src="libs/rapier.min.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/dice-config.js"></script>
+  <script src="js/dice-audio.js"></script>
+  <script src="js/dice-physics.js"></script>
+  <script src="js/stack-scene.js"></script>
+  <script src="js/stack-app.js"></script>
+  <script src="libs/qrcode.min.js" defer></script>
+  <script src="js/dice-poster.js" defer></script>
+  <script src="js/dice-voice.js" defer></script>
+</body>
+</html>

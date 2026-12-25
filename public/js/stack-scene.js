@@ -1,0 +1,1492 @@
+(function () {
+  /**
+   * 3D 叠骰子 · Three.js 舞台与视觉模块
+   * 视觉风格、几何体、凹槽法线、PBR 材质、影棚灯光、天鹅绒圆桌、香槟金尘
+   * 100% 继承并直接复用【大话骰（来一局）】(tabletop-hub/public/js/dice-scene.js)。
+   */
+  const DIE_SIZE = window.DiceConfigRegistry ? window.DiceConfigRegistry.DIE_SIZE : 0.96;
+  const DIE_HALF = DIE_SIZE / 2;
+  const DROP_GAP = 0.44; // 保留约半颗骰子的下落冲击高度，放大之前叠歪的隐患
+
+  const PIP_MAP = {
+    1: [[0.5, 0.5]],
+    2: [[0.27, 0.27], [0.73, 0.73]],
+    3: [[0.27, 0.27], [0.5, 0.5], [0.73, 0.73]],
+    4: [[0.27, 0.27], [0.73, 0.27], [0.27, 0.73], [0.73, 0.73]],
+    5: [[0.27, 0.27], [0.73, 0.27], [0.5, 0.5], [0.27, 0.73], [0.73, 0.73]],
+    6: [[0.27, 0.22], [0.73, 0.22], [0.27, 0.5], [0.73, 0.5], [0.27, 0.78], [0.73, 0.78]]
+  };
+
+  // BoxGeometry 材质顺序: 0:+X(3), 1:-X(4), 2:+Y(1), 3:-Y(6), 4:+Z(2), 5:-Z(5)
+  const FACE_ROTATIONS = {
+    1: [0, 0],
+    6: [Math.PI, 0],
+    2: [-Math.PI / 2, 0],
+    5: [Math.PI / 2, 0],
+    3: [0, Math.PI / 2],
+    4: [0, -Math.PI / 2]
+  };
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  /* ====== 完全复用【大话骰】圆角骰子几何与物理点数凹槽 ====== */
+  function createRoundedBoxGeometry(width, height, depth, radius, segments) {
+    const THREE = window.THREE;
+    const segs = Math.max(2, segments || 8);
+    const geom = new THREE.BoxGeometry(width, height, depth, segs, segs, segs);
+    const pos = geom.attributes.position;
+    const hw = width / 2;
+    const hh = height / 2;
+    const hd = depth / 2;
+    const r = Math.min(radius, hw, hh, hd);
+    const ix = hw - r;
+    const iy = hh - r;
+    const iz = hd - r;
+    const v = new THREE.Vector3();
+    const clamped = new THREE.Vector3();
+
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      clamped.set(
+        clamp(v.x, -ix, ix),
+        clamp(v.y, -iy, iy),
+        clamp(v.z, -iz, iz)
+      );
+      v.sub(clamped);
+      const len = v.length();
+      if (len > 0.0001) {
+        v.multiplyScalar(r / len).add(clamped);
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+    }
+    geom.computeVertexNormals();
+    return geom;
+  }
+
+  const PIP_DENT_SCALE = 1.32;
+  function pipDentAt(face, u, v, size) {
+    const pips = PIP_MAP[face];
+    if (!pips) return null;
+    const rUv = face === 1 ? 0.175 : 0.104;
+    const rd = rUv * PIP_DENT_SCALE;
+    const D = size * 0.072;
+    for (let i = 0; i < pips.length; i++) {
+      const du = u - pips[i][0];
+      const dv = v - pips[i][1];
+      const d = Math.hypot(du, dv);
+      if (d < rd) {
+        const t = d / rd;
+        return {
+          depth: D * 0.5 * (1 + Math.cos(Math.PI * t)),
+          slope: -D * 0.5 * Math.PI * Math.sin(Math.PI * t) / (rd * size),
+          ru: d > 1e-7 ? du / d : 0,
+          rv: d > 1e-7 ? dv / d : 0,
+          d,
+          rUv
+        };
+      }
+    }
+    return null;
+  }
+
+  function applyDiePipDents(geom, size) {
+    const faceOrder = [3, 4, 1, 6, 2, 5];
+    const normals = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    const pos = geom.attributes.position;
+    const uv = geom.attributes.uv;
+    const perFace = pos.count / 6;
+    for (let k = 0; k < 6; k++) {
+      const n = normals[k];
+      for (let i = k * perFace; i < (k + 1) * perFace; i++) {
+        const dent = pipDentAt(faceOrder[k], uv.getX(i), 1 - uv.getY(i), size);
+        if (!dent) continue;
+        const pocket = (dent.d < dent.rUv * 1.02)
+          ? 0.0055 * (1 - Math.pow(dent.d / (dent.rUv * 1.02), 2))
+          : 0;
+        const totalDepth = dent.depth + pocket;
+        pos.setXYZ(
+          i,
+          pos.getX(i) - n[0] * totalDepth,
+          pos.getY(i) - n[1] * totalDepth,
+          pos.getZ(i) - n[2] * totalDepth
+        );
+      }
+    }
+    pos.needsUpdate = true;
+    geom.computeVertexNormals();
+    return geom;
+  }
+
+  function createDiePipGeometries(size, radius) {
+    const THREE = window.THREE;
+    const H = size / 2;
+    const r = Math.min(radius, H);
+    const inner = H - r;
+    const surfaceOffset = 0.0022;
+    const rings = [0.2, 0.4, 0.6, 0.8, 1.0];
+    const segs = 32;
+
+    const faces = [
+      { face: 3, v0: [H, H, H], du: [0, 0, -size], dv: [0, -size, 0], n: [1, 0, 0] },
+      { face: 4, v0: [-H, H, -H], du: [0, 0, size], dv: [0, -size, 0], n: [-1, 0, 0] },
+      { face: 1, v0: [-H, H, -H], du: [size, 0, 0], dv: [0, 0, size], n: [0, 1, 0] },
+      { face: 6, v0: [-H, -H, H], du: [size, 0, 0], dv: [0, 0, -size], n: [0, -1, 0] },
+      { face: 2, v0: [-H, H, H], du: [size, 0, 0], dv: [0, -size, 0], n: [0, 0, 1] },
+      { face: 5, v0: [H, H, -H], du: [-size, 0, 0], dv: [0, -size, 0], n: [0, 0, -1] }
+    ];
+
+    const redPos = [], redNorm = [], redCol = [];
+    const bluePos = [], blueNorm = [], blueCol = [];
+
+    const projectToRounded = (f, u, v, shade) => {
+      const px = f.v0[0] + f.du[0] * u + f.dv[0] * v;
+      const py = f.v0[1] + f.du[1] * u + f.dv[1] * v;
+      const pz = f.v0[2] + f.du[2] * u + f.dv[2] * v;
+      const cx = clamp(px, -inner, inner);
+      const cy = clamp(py, -inner, inner);
+      const cz = clamp(pz, -inner, inner);
+      const dx = px - cx, dy = py - cy, dz = pz - cz;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const nx = dx / len, ny = dy / len, nz = dz / len;
+      let bx = cx + nx * r, by = cy + ny * r, bz = cz + nz * r;
+      let mx = nx, my = ny, mz = nz;
+      const dent = pipDentAt(f.face, u, v, size);
+      if (dent) {
+        bx -= f.n[0] * dent.depth;
+        by -= f.n[1] * dent.depth;
+        bz -= f.n[2] * dent.depth;
+        const rx = (f.du[0] * dent.ru + f.dv[0] * dent.rv) / size;
+        const ry = (f.du[1] * dent.ru + f.dv[1] * dent.rv) / size;
+        const rz = (f.du[2] * dent.ru + f.dv[2] * dent.rv) / size;
+        mx += rx * dent.slope;
+        my += ry * dent.slope;
+        mz += rz * dent.slope;
+        const ml = Math.hypot(mx, my, mz) || 1;
+        mx /= ml; my /= ml; mz /= ml;
+      }
+      return [bx + mx * surfaceOffset, by + my * surfaceOffset, bz + mz * surfaceOffset, mx, my, mz, shade];
+    };
+
+    const pushTri = (posArr, normArr, colArr, a, b, c, flip) => {
+      const p1 = flip ? c : b;
+      const p2 = flip ? b : c;
+      posArr.push(a[0], a[1], a[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+      normArr.push(a[3], a[4], a[5], p1[3], p1[4], p1[5], p2[3], p2[4], p2[5]);
+      colArr.push(a[6], a[6], a[6], p1[6], p1[6], p1[6], p2[6], p2[6], p2[6]);
+    };
+
+    faces.forEach((f) => {
+      const cx = f.du[1] * f.dv[2] - f.du[2] * f.dv[1];
+      const cy = f.du[2] * f.dv[0] - f.du[0] * f.dv[2];
+      const cz = f.du[0] * f.dv[1] - f.du[1] * f.dv[0];
+      const flip = (cx * f.n[0] + cy * f.n[1] + cz * f.n[2]) < 0;
+
+      const isOne = f.face === 1;
+      const rUv = isOne ? 0.175 : 0.104;
+      const posArr = isOne ? redPos : bluePos;
+      const normArr = isOne ? redNorm : blueNorm;
+      const colArr = isOne ? redCol : blueCol;
+      const pips = PIP_MAP[f.face] || [];
+
+      pips.forEach(([pu, pv]) => {
+        const center = projectToRounded(f, pu, pv, 1.0);
+        const ringVerts = rings.map((rf) => {
+          const shade = rf <= 0.45 ? 1.0 : lerp(1.0, isOne ? 0.72 : 0.65, Math.pow((rf - 0.45) / 0.55, 1.35));
+          const verts = [];
+          for (let s = 0; s < segs; s++) {
+            const ang = (s / segs) * Math.PI * 2;
+            const u = pu + Math.cos(ang) * rUv * rf;
+            const v = pv + Math.sin(ang) * rUv * rf;
+            verts.push(projectToRounded(f, u, v, shade));
+          }
+          return verts;
+        });
+
+        const innerRing = ringVerts[0];
+        for (let s = 0; s < segs; s++) {
+          const sNext = (s + 1) % segs;
+          pushTri(posArr, normArr, colArr, center, innerRing[s], innerRing[sNext], flip);
+        }
+        for (let ri = 0; ri < ringVerts.length - 1; ri++) {
+          const r0 = ringVerts[ri];
+          const r1 = ringVerts[ri + 1];
+          for (let s = 0; s < segs; s++) {
+            const sNext = (s + 1) % segs;
+            pushTri(posArr, normArr, colArr, r0[s], r1[s], r1[sNext], flip);
+            pushTri(posArr, normArr, colArr, r0[s], r1[sNext], r0[sNext], flip);
+          }
+        }
+      });
+    });
+
+    const buildGeo = (posArr, normArr, colArr) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+      return geo;
+    };
+
+    return {
+      redGeo: buildGeo(redPos, redNorm, redCol),
+      blueGeo: buildGeo(bluePos, blueNorm, blueCol)
+    };
+  }
+
+  /* ====== 完全复用【大话骰】程序化贴图与影棚环境 ====== */
+  function makeStudioBackdropTexture() {
+    const THREE = window.THREE;
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#030c24';
+    ctx.fillRect(0, 0, size, size);
+
+    const grad = ctx.createRadialGradient(
+      size * 0.5, size * 0.44, size * 0.04,
+      size * 0.5, size * 0.48, size * 0.60
+    );
+    grad.addColorStop(0, '#123f9c');
+    grad.addColorStop(0.46, '#08205c');
+    grad.addColorStop(1, '#030c24');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeVelvetTextures() {
+    const THREE = window.THREE;
+    const size = 512;
+    const cColor = document.createElement('canvas');
+    cColor.width = size;
+    cColor.height = size;
+    const ctx = cColor.getContext('2d');
+    const colImg = ctx.createImageData(size, size);
+    const colData = colImg.data;
+
+    const cBump = document.createElement('canvas');
+    cBump.width = size;
+    cBump.height = size;
+    const bCtx = cBump.getContext('2d');
+    const bmpImg = bCtx.createImageData(size, size);
+    const bmpData = bmpImg.data;
+
+    let seed = 0x5f3759df;
+    let p = 0;
+    for (let y = 0; y < size; y++) {
+      const luster = Math.sin((y / size) * Math.PI * 2) * 3.5;
+      for (let x = 0; x < size; x++) {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        const n = (seed >>> 0) / 4294967296;
+
+        const twill = (x + y) & 7;
+        const twillMod = twill < 2 ? 7.5 : (twill === 4 || twill === 5 ? -6.0 : 0);
+        const nap = Math.sin(x * 0.23 - y * 0.11) * 2.4;
+        const grain = (n - 0.5) * 24.0;
+        const delta = twillMod + nap + grain + luster;
+
+        const r = 12 + delta * 0.42;
+        const g = 47 + delta * 0.68;
+        const b = 122 + delta * 1.12;
+        colData[p] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+        colData[p + 1] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+        colData[p + 2] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+        colData[p + 3] = 255;
+
+        let bv = 128 + twillMod * 3.8 + grain * 3.4;
+        bv = bv < 12 ? 12 : bv > 246 ? 246 : bv | 0;
+        bmpData[p] = bv;
+        bmpData[p + 1] = bv;
+        bmpData[p + 2] = bv;
+        bmpData[p + 3] = 255;
+        p += 4;
+      }
+    }
+
+    ctx.putImageData(colImg, 0, 0);
+    bCtx.putImageData(bmpImg, 0, 0);
+
+    const setup = (canvas, isSRGB) => {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(6, 6);
+      tex.anisotropy = 8;
+      if (isSRGB) tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    };
+
+    return {
+      map: setup(cColor, true),
+      bumpMap: setup(cBump, false)
+    };
+  }
+
+  function makeTableVignetteTexture() {
+    const THREE = window.THREE;
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.06, size / 2, size / 2, size * 0.5);
+    g.addColorStop(0.0, 'rgba(3, 10, 32, 0.0)');
+    g.addColorStop(0.28, 'rgba(3, 10, 32, 0.14)');
+    g.addColorStop(0.60, 'rgba(3, 10, 32, 0.58)');
+    g.addColorStop(1.0, 'rgba(3, 10, 32, 0.90)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeBrushedMetalBump() {
+    const THREE = window.THREE;
+    const w = 256, h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y++) {
+      const v = 112 + Math.floor(Math.random() * 32);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(0, y, w, 1);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 3);
+    return tex;
+  }
+
+  function makeGoldDustTexture() {
+    const THREE = window.THREE;
+    const size = 64;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(255, 238, 192, 1)');
+    g.addColorStop(0.35, 'rgba(240, 200, 117, 0.45)');
+    g.addColorStop(1, 'rgba(240, 200, 117, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeWalnutTexture() {
+    const THREE = window.THREE;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#3a2114';
+    ctx.fillRect(0, 0, 512, 256);
+
+    for (let y = 0; y < 256; y += 2) {
+      const band = Math.sin(y * 0.13) * 18 + Math.sin(y * 0.29) * 10 + Math.cos(y * 0.05) * 9;
+      const r = clamp(76 + band, 34, 122);
+      const g = clamp(42 + band * 0.55, 16, 70);
+      const b = clamp(24 + band * 0.34, 8, 40);
+      ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+      ctx.fillRect(0, y, 512, 2);
+    }
+
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 24; k++) {
+      const baseY = (k / 24) * 256;
+      ctx.strokeStyle = k % 3 === 0 ? 'rgba(150, 92, 52, 0.26)' : 'rgba(28, 12, 5, 0.4)';
+      ctx.beginPath();
+      for (let x = 0; x <= 512; x += 16) {
+        const y = baseY + Math.sin(x * 0.018 + k * 1.1) * 7;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 1);
+    tex.anisotropy = 4;
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeDieFaceTextures(face) {
+    const THREE = window.THREE;
+    const size = 512;
+    const cColor = document.createElement('canvas');
+    cColor.width = size;
+    cColor.height = size;
+    const g = cColor.getContext('2d');
+
+    const baseGrad = g.createRadialGradient(size * 0.42, size * 0.38, size * 0.08, size * 0.5, size * 0.5, size * 0.76);
+    baseGrad.addColorStop(0, '#ffffff');
+    baseGrad.addColorStop(0.68, '#fbfaf7');
+    baseGrad.addColorStop(1, '#efede8');
+    g.fillStyle = baseGrad;
+    g.fillRect(0, 0, size, size);
+
+    g.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    g.lineWidth = 10;
+    roundRectPath(g, 18, 18, size - 36, size - 36, 54);
+    g.stroke();
+
+    g.strokeStyle = 'rgba(60, 64, 76, 0.12)';
+    g.lineWidth = 6;
+    roundRectPath(g, 6, 6, size - 12, size - 12, 60);
+    g.stroke();
+
+    const isOne = face === 1;
+    const r = isOne ? size * 0.175 : size * 0.104;
+    const pips = PIP_MAP[face] || PIP_MAP[1];
+
+    pips.forEach(([px, py]) => {
+      const cx = px * size;
+      const cy = py * size;
+      const rim = g.createRadialGradient(cx, cy, r * 0.94, cx, cy, r * 1.08);
+      rim.addColorStop(0, 'rgba(24, 32, 52, 0.10)');
+      rim.addColorStop(1, 'rgba(24, 32, 52, 0)');
+      g.fillStyle = rim;
+      g.beginPath();
+      g.arc(cx, cy, r * 1.08, 0, Math.PI * 2);
+      g.fill();
+
+      const pg = g.createRadialGradient(cx + r * 0.14, cy + r * 0.16, r * 0.08, cx, cy, r);
+      if (isOne) {
+        pg.addColorStop(0, '#D02018');
+        pg.addColorStop(0.65, '#B01610');
+        pg.addColorStop(1, '#7A0B05');
+      } else {
+        pg.addColorStop(0, '#0D1E45');
+        pg.addColorStop(0.65, '#0B1A3D');
+        pg.addColorStop(1, '#050D22');
+      }
+      g.fillStyle = pg;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+
+      g.strokeStyle = 'rgba(0, 0, 0, 0.32)';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(cx, cy, r * 0.94, Math.PI * 0.95, Math.PI * 1.65);
+      g.stroke();
+    });
+
+    const nSize = 256;
+    const cNorm = document.createElement('canvas');
+    cNorm.width = nSize;
+    cNorm.height = nSize;
+    const nCtx = cNorm.getContext('2d');
+    const img = nCtx.createImageData(nSize, nSize);
+    const data = img.data;
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 128;
+      data[i + 1] = 128;
+      data[i + 2] = 255;
+      data[i + 3] = 255;
+    }
+    const rN = (isOne ? 0.175 : 0.104) * nSize * 1.34;
+    const rNCeil = Math.ceil(rN);
+    pips.forEach(([px, py]) => {
+      const cx = px * nSize;
+      const cy = py * nSize;
+      const x0 = Math.max(0, Math.floor(cx - rNCeil));
+      const x1 = Math.min(nSize - 1, Math.ceil(cx + rNCeil));
+      const y0 = Math.max(0, Math.floor(cy - rNCeil));
+      const y1 = Math.min(nSize - 1, Math.ceil(cy + rNCeil));
+      for (let y = y0; y <= y1; y++) {
+        const dy = y - cy;
+        for (let x = x0; x <= x1; x++) {
+          const dx = x - cx;
+          const d = Math.hypot(dx, dy);
+          const t = d / rN;
+          if (t > 0.001 && t < 1) {
+            const sinT = 0.68 * Math.sin(Math.PI * t);
+            const cosT = Math.sqrt(Math.max(0.05, 1 - sinT * sinT));
+            const ux = dx / d;
+            const uy = dy / d;
+            const nx = -ux * sinT;
+            const ny = uy * sinT;
+            const nz = cosT;
+            const idx = (y * nSize + x) * 4;
+            data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+            data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+            data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+            data[idx + 3] = 255;
+          }
+        }
+      }
+    });
+    nCtx.putImageData(img, 0, 0);
+
+    const map = new THREE.CanvasTexture(cColor);
+    map.encoding = THREE.sRGBEncoding;
+    map.anisotropy = 4;
+    const normalMap = new THREE.CanvasTexture(cNorm);
+    normalMap.anisotropy = 4;
+    return { map, normalMap };
+  }
+
+  function makeShadowDiscTexture(opacity) {
+    const THREE = window.THREE;
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.49);
+    g.addColorStop(0, `rgba(2, 7, 18, ${opacity})`);
+    g.addColorStop(0.5, `rgba(2, 7, 18, ${(opacity * 0.46).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(2, 7, 18, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    return new THREE.CanvasTexture(c);
+  }
+
+  // 柔和落点香槟金对准光斑贴图
+  function makeAimReticleTexture() {
+    const THREE = window.THREE;
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+
+    // 柔和外光晕
+    const rad = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.48);
+    rad.addColorStop(0, 'rgba(242, 220, 166, 0.36)');
+    rad.addColorStop(0.55, 'rgba(240, 200, 117, 0.14)');
+    rad.addColorStop(1, 'rgba(240, 200, 117, 0)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, size, size);
+
+    // 与圆角骰子底面同比例的香槟金细线投影框
+    ctx.strokeStyle = 'rgba(242, 220, 166, 0.88)';
+    ctx.lineWidth = 4.5;
+    roundRectPath(ctx, 42, 42, size - 84, size - 84, 32);
+    ctx.stroke();
+
+    // 细微中心十字准星
+    ctx.strokeStyle = 'rgba(255, 246, 214, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(size / 2 - 14, size / 2);
+    ctx.lineTo(size / 2 + 14, size / 2);
+    ctx.moveTo(size / 2, size / 2 - 14);
+    ctx.lineTo(size / 2, size / 2 + 14);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function buildStudioEnvironment(renderer) {
+    const THREE = window.THREE;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x141b2b);
+
+    const addStrip = (w, h, r, g, b, pos, lookAt) => {
+      const col = new THREE.Color();
+      col.setRGB(r, g, b);
+      const mat = new THREE.MeshBasicMaterial({ color: col });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+      envScene.add(mesh);
+    };
+
+    addStrip(26, 26, 0.05, 0.11, 0.26, [0, -10, 0], [0, 0, 0]);
+    addStrip(13, 2.2, 10, 9.9, 9.7, [-4.8, 11.2, 2.6], [0, 0.8, 0]);
+    addStrip(2.4, 13, 10, 9.9, 9.7, [-10.8, 4.2, 4.8], [0, 1.2, 0]);
+    addStrip(11, 2.0, 9.5, 9.5, 9.6, [-2.2, 10.4, -9.5], [0, 1.2, 0]);
+    const negCol = new THREE.Color(0x0d1322).convertSRGBToLinear();
+    addStrip(22, 20, negCol.r, negCol.g, negCol.b, [9.0, 2.8, 1.0], [0, 1.2, 0]);
+
+    const rt = pmrem.fromScene(envScene, 0.015);
+    pmrem.dispose();
+    return rt.texture;
+  }
+
+  class StackScene3D {
+    constructor(mountEl, onProgress, onLost) {
+      const THREE = window.THREE;
+      this.mountEl = mountEl;
+      this.onProgress = onProgress || (() => {});
+      this.onLost = onLost || null;
+      this.time = 0;
+
+      // 环绕相机状态（支持右键/双指旋转、90° 快捷切换、随塔升高平滑爬升）
+      this.orbitYaw = 0.32;
+      this.targetOrbitYaw = 0.32;
+      this.orbitPitch = 0.34;
+      this.targetOrbitPitch = 0.34;
+      this.orbitDist = 6.2;
+      this.targetOrbitDist = 6.2;
+      this.camLookY = 0.9;
+      this.targetCamLookY = 0.9;
+
+      // 悬空瞄准与手抖状态
+      this.aimX = 0;
+      this.aimZ = 0;
+      this.hoverBaseY = DIE_HALF + DROP_GAP;
+      this.hoverTargetSurfaceY = 0;
+      this.hoverLevel = 1;
+      this.hoverVisible = false;
+      this.isRemoteHover = false;
+      this.remoteHoverPos = new THREE.Vector3();
+      this.remoteHoverQuat = new THREE.Quaternion();
+      this.hoverBaseQuat = new THREE.Quaternion();
+      this.hoverCurPos = new THREE.Vector3(0, DIE_HALF + DROP_GAP, 0);
+      this.hoverPrevPos = new THREE.Vector3(0, DIE_HALF + DROP_GAP, 0);
+      this.hoverCurQuat = new THREE.Quaternion();
+      this.hoverHandVel = new THREE.Vector3();
+
+      this.dynamicMeshes = []; // { id, mesh, shadow, entry, netTargetPos?, netTargetQuat? }
+      this.remoteRenderMode = false;
+      this._materialCache = new Map();
+
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance'
+      });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.outputEncoding = THREE.sRGBEncoding;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.02;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.VSMShadowMap;
+      this.renderer.setClearColor(0x030d28, 1);
+
+      this.mountEl.innerHTML = '';
+      this.mountEl.appendChild(this.renderer.domElement);
+
+      this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        if (this.onLost) this.onLost(new Error('WebGL 上下文已丢失'));
+      }, false);
+
+      this.onProgress(40);
+
+      this.scene = new THREE.Scene();
+      this.scene.background = makeStudioBackdropTexture();
+      this.scene.fog = new THREE.FogExp2(0x030d28, 0.022);
+      this.scene.environment = buildStudioEnvironment(this.renderer);
+
+      this.camera = new THREE.PerspectiveCamera(35, 1, 0.1, 120);
+
+      this.goldMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0xe6be68).convertSRGBToLinear(),
+        metalness: 0.62,
+        roughness: 0.28,
+        emissive: new THREE.Color(0x3a2506).convertSRGBToLinear(),
+        emissiveIntensity: 0.32,
+        bumpMap: makeBrushedMetalBump(),
+        bumpScale: 0.008,
+        envMapIntensity: 1.1
+      });
+
+      this.buildLights();
+      this.buildGoldDust();
+      this.buildTable();
+      this.onProgress(75);
+      this.prepareDiceSharedAssets();
+      this.buildAimGuide();
+      this.buildBasePad();
+      this.resize();
+      this.onProgress(100);
+    }
+
+    buildLights() {
+      const THREE = window.THREE;
+      // 继承【大话骰】三点影棚高反差光影布局
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x9ab0d4, 0.34);
+      this.scene.add(hemi);
+
+      const key = new THREE.DirectionalLight(0xfffdf9, 2.45);
+      key.position.set(-9.2, 7.2, 3.8);
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.near = 1.5;
+      key.shadow.camera.far = 42;
+      const sc = 6.2;
+      key.shadow.camera.left = -sc;
+      key.shadow.camera.right = sc;
+      key.shadow.camera.top = sc;
+      key.shadow.camera.bottom = -sc;
+      key.shadow.bias = -0.0004;
+      key.shadow.normalBias = 0.025;
+      key.shadow.radius = 4;
+      key.shadow.blurSamples = 16;
+      this.keyLight = key;
+      this.keyLightTarget = key.target;
+      this.scene.add(key);
+      this.scene.add(key.target);
+
+      const spot = new THREE.SpotLight(0xfff6ec, 0.16, 40, Math.PI / 4.2, 0.82, 1.35);
+      spot.position.set(-4.6, 12.8, 3.0);
+      spot.target.position.set(0, 0.6, 0);
+      this.spotLight = spot;
+      this.scene.add(spot);
+      this.scene.add(spot.target);
+
+      const rim = new THREE.DirectionalLight(0xfff0dc, 0.28);
+      rim.position.set(-6.8, 5.2, -5.0);
+      this.rimLight = rim;
+      this.scene.add(rim);
+    }
+
+    buildGoldDust() {
+      const THREE = window.THREE;
+      const count = 36;
+      const positions = new Float32Array(count * 3);
+      this.dustMeta = [];
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const r = 1.2 + Math.random() * 4.0;
+        const x = Math.cos(angle) * r;
+        const y = 0.5 + Math.random() * 8.0;
+        const z = Math.sin(angle) * r;
+        positions[i * 3] = x;
+        positions[i * 3 + 1] = y;
+        positions[i * 3 + 2] = z;
+        this.dustMeta.push({
+          bx: x, by: y, bz: z,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.28 + Math.random() * 0.35,
+          amp: 0.14 + Math.random() * 0.24
+        });
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        map: makeGoldDustTexture(),
+        color: new THREE.Color(0xf0c875).convertSRGBToLinear(),
+        size: 0.16,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      this.goldDust = new THREE.Points(geo, mat);
+      this.scene.add(this.goldDust);
+    }
+
+    buildTable() {
+      const THREE = window.THREE;
+      const { map: velvetMap, bumpMap: velvetBump } = makeVelvetTextures();
+      const tableMat = new THREE.MeshPhysicalMaterial({
+        map: velvetMap,
+        bumpMap: velvetBump,
+        bumpScale: 0.018,
+        roughness: 0.92,
+        metalness: 0.0,
+        sheen: new THREE.Color(0x3f82ff).convertSRGBToLinear().multiplyScalar(0.5),
+        envMapIntensity: 0.22
+      });
+      const tableMesh = new THREE.Mesh(new THREE.CircleGeometry(10.5, 72), tableMat);
+      tableMesh.rotation.x = -Math.PI / 2;
+      tableMesh.position.y = 0;
+      tableMesh.receiveShadow = true;
+      this.scene.add(tableMesh);
+
+      const vignetteMat = new THREE.MeshBasicMaterial({
+        map: makeTableVignetteTexture(),
+        transparent: true,
+        depthWrite: false
+      });
+      const vignetteMesh = new THREE.Mesh(new THREE.CircleGeometry(10.5, 72), vignetteMat);
+      vignetteMesh.rotation.x = -Math.PI / 2;
+      vignetteMesh.position.y = 0.002;
+      this.scene.add(vignetteMesh);
+
+      const walnutMat = new THREE.MeshPhysicalMaterial({
+        map: makeWalnutTexture(),
+        color: new THREE.Color(0x522a16).convertSRGBToLinear(),
+        roughness: 0.32,
+        metalness: 0.04,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.14,
+        envMapIntensity: 0.62
+      });
+      const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(10.72, 0.42, 24, 96), walnutMat);
+      rimMesh.rotation.x = Math.PI / 2;
+      rimMesh.position.y = 0.06;
+      rimMesh.receiveShadow = true;
+      this.scene.add(rimMesh);
+
+      const seamShadow = new THREE.Mesh(
+        new THREE.RingGeometry(9.95, 10.35, 72),
+        new THREE.MeshBasicMaterial({
+          color: 0x020714,
+          transparent: true,
+          opacity: 0.38,
+          depthWrite: false
+        })
+      );
+      seamShadow.rotation.x = -Math.PI / 2;
+      seamShadow.position.y = 0.005;
+      this.scene.add(seamShadow);
+
+      const goldTrim = new THREE.Mesh(new THREE.TorusGeometry(10.32, 0.055, 16, 96), this.goldMat);
+      goldTrim.rotation.x = Math.PI / 2;
+      goldTrim.position.y = 0.08;
+      this.scene.add(goldTrim);
+    }
+
+    // 桌面中央极其克制的香槟金落点基准细环，烘托叠塔仪式感
+    buildBasePad() {
+      const THREE = window.THREE;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.86, 0.895, 64),
+        new THREE.MeshBasicMaterial({
+          color: 0xf0c875,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.004;
+      this.scene.add(ring);
+
+      const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.56, 1.575, 64),
+        new THREE.MeshBasicMaterial({
+          color: 0xf0c875,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false
+        })
+      );
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.position.y = 0.004;
+      this.scene.add(outerRing);
+    }
+
+    prepareDiceSharedAssets() {
+      const THREE = window.THREE;
+      this.dieGeom = applyDiePipDents(createRoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 0.175, 32), DIE_SIZE);
+      const { redGeo, blueGeo } = createDiePipGeometries(DIE_SIZE, 0.175);
+      this.redPipGeo = redGeo;
+      this.bluePipGeo = blueGeo;
+      this.faceOrder = [3, 4, 1, 6, 2, 5];
+      this.faceTextures = this.faceOrder.map((f) => makeDieFaceTextures(f));
+      this.dieShadowTex = makeShadowDiscTexture(0.76);
+      this.diceRoot = new THREE.Group();
+      this.scene.add(this.diceRoot);
+    }
+
+    getMaterialSetForConfig(cfg) {
+      const THREE = window.THREE;
+      const id = cfg.id || 'normal';
+      if (this._materialCache.has(id)) {
+        return this._materialCache.get(id);
+      }
+      const ap = cfg.appearance || {};
+      const bodyMats = this.faceTextures.map(({ map, normalMap }) => {
+        return new THREE.MeshPhysicalMaterial({
+          map,
+          color: new THREE.Color(ap.bodyColor != null ? ap.bodyColor : 0xf8f6f2).convertSRGBToLinear(),
+          normalMap,
+          normalScale: new THREE.Vector2(0.65, 0.65),
+          roughness: ap.roughness != null ? ap.roughness : 0.11,
+          metalness: ap.metalness != null ? ap.metalness : 0.0,
+          clearcoat: ap.clearcoat != null ? ap.clearcoat : 1.0,
+          clearcoatRoughness: ap.clearcoatRoughness != null ? ap.clearcoatRoughness : 0.03,
+          ior: ap.ior != null ? ap.ior : 1.56,
+          sheen: new THREE.Color(ap.sheenColor != null ? ap.sheenColor : 0xffffff).multiplyScalar(ap.sheenStrength != null ? ap.sheenStrength : 0.18),
+          envMapIntensity: ap.envMapIntensity != null ? ap.envMapIntensity : 1.25,
+          transparent: !!ap.transparent,
+          opacity: ap.opacity != null ? ap.opacity : 1.0
+        });
+      });
+
+      const bluePipMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(ap.pipColor != null ? ap.pipColor : 0x0b1a3d).convertSRGBToLinear(),
+        vertexColors: true,
+        metalness: 0.0,
+        roughness: 0.42,
+        clearcoat: 0.0,
+        envMapIntensity: 0.1,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      });
+
+      const redPipMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(ap.onePipColor != null ? ap.onePipColor : 0xc81d15).convertSRGBToLinear(),
+        vertexColors: true,
+        metalness: 0.0,
+        roughness: 0.38,
+        clearcoat: 0.0,
+        envMapIntensity: 0.1,
+        emissive: new THREE.Color(0x4a0402).convertSRGBToLinear(),
+        emissiveIntensity: ap.onePipColor === 0xc81d15 || ap.onePipColor == null ? 0.06 : 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      });
+
+      const set = { bodyMats, bluePipMat, redPipMat };
+      this._materialCache.set(id, set);
+      return set;
+    }
+
+    createDieMesh(cfg) {
+      const THREE = window.THREE;
+      const mats = this.getMaterialSetForConfig(cfg || window.DiceConfigRegistry.getDiceConfig('normal'));
+      const mesh = new THREE.Mesh(this.dieGeom, mats.bodyMats);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      const bluePips = new THREE.Mesh(this.bluePipGeo, mats.bluePipMat);
+      bluePips.castShadow = false;
+      bluePips.receiveShadow = true;
+      mesh.add(bluePips);
+
+      const redPip = new THREE.Mesh(this.redPipGeo, mats.redPipMat);
+      redPip.castShadow = false;
+      redPip.receiveShadow = true;
+      mesh.add(redPip);
+
+      return mesh;
+    }
+
+    buildAimGuide() {
+      const THREE = window.THREE;
+      this.aimGroup = new THREE.Group();
+      this.aimGroup.visible = false;
+      this.scene.add(this.aimGroup);
+
+      // 下方柔和的对准光斑（投影圆角框 + 中心准星）
+      this.aimSpotMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48),
+        new THREE.MeshBasicMaterial({
+          map: makeAimReticleTexture(),
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2
+        })
+      );
+      this.aimSpotMesh.rotation.x = -Math.PI / 2;
+      this.aimGroup.add(this.aimSpotMesh);
+
+      // 柔和的投影暗影斑，增强悬空高度感知
+      this.aimShadowMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(DIE_SIZE * 1.38, DIE_SIZE * 1.38),
+        new THREE.MeshBasicMaterial({
+          map: makeShadowDiscTexture(0.55),
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false
+        })
+      );
+      this.aimShadowMesh.rotation.x = -Math.PI / 2;
+      this.aimGroup.add(this.aimShadowMesh);
+
+      // 极淡的香槟金垂直对准光丝
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 1, 0)
+      ]);
+      this.aimLineMat = new THREE.LineBasicMaterial({
+        color: 0xf2dca6,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false
+      });
+      this.aimLine = new THREE.Line(lineGeo, this.aimLineMat);
+      this.aimGroup.add(this.aimLine);
+    }
+
+    /**
+     * 准备下一颗悬空待落骰子
+     */
+    prepareHoverDie(options = {}) {
+      const THREE = window.THREE;
+      if (this.hoverMesh) {
+        this.scene.remove(this.hoverMesh);
+        this.hoverMesh = null;
+      }
+      const cfg = options.config || window.DiceConfigRegistry.getDiceConfig('normal');
+      this.hoverConfig = cfg;
+      this.hoverLevel = options.level || 1;
+      this.hoverTargetSurfaceY = options.surfaceY || 0;
+      this.hoverBaseY = this.hoverTargetSurfaceY + DIE_HALF + DROP_GAP;
+
+      // 悬空起始水平位置继承上一颗塔顶中心（轻微偏离迫使玩家手动校对）
+      const startX = clamp(options.startX || 0, -2.4, 2.4);
+      const startZ = clamp(options.startZ || 0, -2.4, 2.4);
+      this.aimX = startX;
+      this.aimZ = startZ;
+
+      // 支持传入指定初始点数/朝向与远程观战模式（确保多端悬空骰完全一致）
+      const face = options.face != null ? options.face : (1 + Math.floor(Math.random() * 6));
+      const rot = FACE_ROTATIONS[face] || [0, 0];
+      const yaw = options.yaw != null ? options.yaw : (Math.random() * Math.PI * 2);
+      const eFace = new THREE.Euler(rot[0], 0, rot[1], 'XYZ');
+      const qFace = new THREE.Quaternion().setFromEuler(eFace);
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      this.hoverBaseQuat.copy(qYaw).multiply(qFace).normalize();
+
+      this.hoverMesh = this.createDieMesh(cfg);
+      this.hoverMesh.position.set(this.aimX, this.hoverBaseY, this.aimZ);
+      this.hoverMesh.quaternion.copy(this.hoverBaseQuat);
+      this.scene.add(this.hoverMesh);
+
+      this.isRemoteHover = !!options.isRemote;
+      this.hoverCurPos.set(this.aimX, this.hoverBaseY, this.aimZ);
+      this.hoverPrevPos.copy(this.hoverCurPos);
+      this.hoverCurQuat.copy(this.hoverBaseQuat);
+      this.remoteHoverPos.copy(this.hoverCurPos);
+      this.remoteHoverQuat.copy(this.hoverCurQuat);
+      this.hoverVisible = true;
+      this.aimGroup.visible = true;
+      this.targetCamLookY = Math.max(0.85, this.hoverTargetSurfaceY * 0.78 + 0.65);
+
+      return { face, yaw, config: cfg };
+    }
+
+    setRemoteHoverTarget(p, q, surfaceY) {
+      if (Array.isArray(p) && p.length === 3) {
+        this.remoteHoverPos.set(p[0], p[1], p[2]);
+      }
+      if (Array.isArray(q) && q.length === 4) {
+        this.remoteHoverQuat.set(q[0], q[1], q[2], q[3]).normalize();
+      }
+      if (typeof surfaceY === 'number') {
+        this.hoverTargetSurfaceY = surfaceY;
+      }
+    }
+
+    getCurrentHoverPacket() {
+      const round = (v) => Number((Number(v) || 0).toFixed(4));
+      return {
+        p: [round(this.hoverCurPos.x), round(this.hoverCurPos.y), round(this.hoverCurPos.z)],
+        q: [round(this.hoverCurQuat.x), round(this.hoverCurQuat.y), round(this.hoverCurQuat.z), round(this.hoverCurQuat.w)],
+        surfaceY: round(this.hoverTargetSurfaceY)
+      };
+    }
+
+    /**
+     * 用校准后的权威静止物理刚体列表重建全部 3D 骰子网格
+     */
+    rebuildFromSettledSnapshot(physicsEntries) {
+      this.remoteRenderMode = false;
+      for (let i = 0; i < this.dynamicMeshes.length; i++) {
+        this.diceRoot.remove(this.dynamicMeshes[i].mesh);
+        this.diceRoot.remove(this.dynamicMeshes[i].shadow);
+      }
+      this.dynamicMeshes = [];
+      let maxTopY = 0;
+      for (let i = 0; i < physicsEntries.length; i++) {
+        const entry = physicsEntries[i];
+        this.addDynamicDieMesh(entry);
+        const topY = entry.body.translation().y + DIE_HALF;
+        if (topY > maxTopY) maxTopY = topY;
+      }
+      this.setTowerFocusHeight(maxTopY);
+    }
+
+    /**
+     * 观战端纯渲染插值模式：接收权威端 25Hz 刚体快照
+     */
+    applyRemotePhysicsSnapshot(bodies) {
+      if (!Array.isArray(bodies)) return;
+      const THREE = window.THREE;
+      this.remoteRenderMode = true;
+      let maxTopY = 0;
+      for (let i = 0; i < bodies.length; i++) {
+        const row = bodies[i];
+        if (!Array.isArray(row) || row.length < 8) continue;
+        const id = Number(row[0]);
+        const px = row[1], py = row[2], pz = row[3];
+        const qx = row[4], qy = row[5], qz = row[6], qw = row[7];
+        const cfgId = row[8] || 'normal';
+        if (py + DIE_HALF > maxTopY) maxTopY = py + DIE_HALF;
+
+        let node = this.dynamicMeshes.find((n) => n.id === id);
+        if (!node) {
+          const cfg = window.DiceConfigRegistry.getDiceConfig(cfgId);
+          const mesh = this.createDieMesh(cfg);
+          const shadow = new THREE.Mesh(
+            new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48),
+            new THREE.MeshBasicMaterial({
+              map: this.dieShadowTex,
+              transparent: true,
+              opacity: 0.75,
+              depthWrite: false
+            })
+          );
+          shadow.rotation.x = -Math.PI / 2;
+          shadow.position.y = 0.008;
+          mesh.position.set(px, py, pz);
+          mesh.quaternion.set(qx, qy, qz, qw);
+          this.diceRoot.add(mesh);
+          this.diceRoot.add(shadow);
+          node = {
+            id,
+            mesh,
+            shadow,
+            entry: null,
+            netTargetPos: new THREE.Vector3(px, py, pz),
+            netTargetQuat: new THREE.Quaternion(qx, qy, qz, qw)
+          };
+          this.dynamicMeshes.push(node);
+        } else {
+          if (!node.netTargetPos) node.netTargetPos = new THREE.Vector3();
+          if (!node.netTargetQuat) node.netTargetQuat = new THREE.Quaternion();
+          node.netTargetPos.set(px, py, pz);
+          node.netTargetQuat.set(qx, qy, qz, qw).normalize();
+        }
+      }
+      this.setTowerFocusHeight(maxTopY);
+    }
+
+    spawnRemoteReleasedDie(id, p, q, cfgId = 'normal') {
+      const THREE = window.THREE;
+      this.hoverVisible = false;
+      this.aimGroup.visible = false;
+      if (this.hoverMesh) {
+        this.scene.remove(this.hoverMesh);
+        this.hoverMesh = null;
+      }
+      this.remoteRenderMode = true;
+      const numId = Number(id);
+      if (this.dynamicMeshes.find((n) => n.id === numId)) return;
+      const cfg = window.DiceConfigRegistry.getDiceConfig(cfgId);
+      const mesh = this.createDieMesh(cfg);
+      const shadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48),
+        new THREE.MeshBasicMaterial({
+          map: this.dieShadowTex,
+          transparent: true,
+          opacity: 0.75,
+          depthWrite: false
+        })
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.008;
+      mesh.position.set(p[0], p[1], p[2]);
+      mesh.quaternion.set(q[0], q[1], q[2], q[3]);
+      this.diceRoot.add(mesh);
+      this.diceRoot.add(shadow);
+      this.dynamicMeshes.push({
+        id: numId,
+        mesh,
+        shadow,
+        entry: null,
+        netTargetPos: new THREE.Vector3(p[0], p[1], p[2]),
+        netTargetQuat: new THREE.Quaternion(q[0], q[1], q[2], q[3])
+      });
+    }
+
+    hideHoverAndGetReleasePose() {
+      this.hoverVisible = false;
+      this.aimGroup.visible = false;
+      if (this.hoverMesh) {
+        this.scene.remove(this.hoverMesh);
+        this.hoverMesh = null;
+      }
+      return {
+        position: {
+          x: this.hoverCurPos.x,
+          y: this.hoverCurPos.y,
+          z: this.hoverCurPos.z
+        },
+        quaternion: {
+          x: this.hoverCurQuat.x,
+          y: this.hoverCurQuat.y,
+          z: this.hoverCurQuat.z,
+          w: this.hoverCurQuat.w
+        },
+        linearVelocity: {
+          x: this.hoverHandVel.x * 0.30,
+          y: 0,
+          z: this.hoverHandVel.z * 0.30
+        },
+        config: this.hoverConfig
+      };
+    }
+
+    addDynamicDieMesh(physicsEntry) {
+      const THREE = window.THREE;
+      const mesh = this.createDieMesh(physicsEntry.config);
+      const shadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48),
+        new THREE.MeshBasicMaterial({
+          map: this.dieShadowTex,
+          transparent: true,
+          opacity: 0.75,
+          depthWrite: false
+        })
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.008;
+      this.diceRoot.add(mesh);
+      this.diceRoot.add(shadow);
+
+      const p = physicsEntry.body.translation();
+      const q = physicsEntry.body.rotation();
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.quaternion.set(q.x, q.y, q.z, q.w);
+
+      const node = { id: physicsEntry.id, mesh, shadow, entry: physicsEntry };
+      this.dynamicMeshes.push(node);
+      return node;
+    }
+
+    clearDynamicDice() {
+      for (let i = 0; i < this.dynamicMeshes.length; i++) {
+        this.diceRoot.remove(this.dynamicMeshes[i].mesh);
+        this.diceRoot.remove(this.dynamicMeshes[i].shadow);
+      }
+      this.dynamicMeshes = [];
+      if (this.hoverMesh) {
+        this.scene.remove(this.hoverMesh);
+        this.hoverMesh = null;
+      }
+      this.hoverVisible = false;
+      this.aimGroup.visible = false;
+      this.targetCamLookY = 0.85;
+      this.targetOrbitDist = 6.2;
+    }
+
+    // 相对当前相机水平朝向拖动瞄准点（旋转视角后拖动方向依然严格符合直觉）
+    nudgeAimByScreenDelta(dxPx, dyPx) {
+      const sens = clamp(this.orbitDist * 0.00145, 0.0045, 0.014);
+      const yaw = this.orbitYaw;
+      const rightX = Math.cos(yaw);
+      const rightZ = -Math.sin(yaw);
+      const fwdX = -Math.sin(yaw);
+      const fwdZ = -Math.cos(yaw);
+
+      this.aimX += (dxPx * rightX - dyPx * fwdX) * sens;
+      this.aimZ += (dxPx * rightZ - dyPx * fwdZ) * sens;
+      const maxR = 2.6;
+      const dist = Math.hypot(this.aimX, this.aimZ);
+      if (dist > maxR) {
+        const s = maxR / dist;
+        this.aimX *= s;
+        this.aimZ *= s;
+      }
+    }
+
+    orbitByScreenDelta(dxPx, dyPx) {
+      this.targetOrbitYaw -= dxPx * 0.0072;
+      this.targetOrbitPitch = clamp(this.targetOrbitPitch + dyPx * 0.0056, 0.14, 1.18);
+    }
+
+    zoomByDelta(delta) {
+      this.targetOrbitDist = clamp(this.targetOrbitDist + delta * 0.0045, 4.4, 12.8);
+    }
+
+    rotateCameraBy90() {
+      this.targetOrbitYaw += Math.PI / 2;
+    }
+
+    setTowerFocusHeight(towerTopY) {
+      this.targetCamLookY = Math.max(0.85, towerTopY * 0.78 + 0.65);
+      // 塔身增高时相机微幅拉远，确保塔顶和底部均有呼吸空间
+      const idealDist = clamp(6.0 + Math.max(0, towerTopY - 2.6) * 0.34, 6.0, 11.4);
+      if (this.targetOrbitDist < idealDist) {
+        this.targetOrbitDist = idealDist;
+      }
+    }
+
+    syncPhysicsMeshes() {
+      for (let i = 0; i < this.dynamicMeshes.length; i++) {
+        const node = this.dynamicMeshes[i];
+        const b = node.entry.body;
+        const p = b.translation();
+        const q = b.rotation();
+        node.mesh.position.set(p.x, p.y, p.z);
+        node.mesh.quaternion.set(q.x, q.y, q.z, q.w);
+
+        node.shadow.position.x = p.x;
+        node.shadow.position.z = p.z;
+        const h = Math.max(0, p.y - DIE_HALF);
+        const fade = clamp(1 - h / 3.2, 0.08, 1);
+        node.shadow.material.opacity = 0.72 * fade * fade;
+        const sc = 1 + h * 0.12;
+        node.shadow.scale.set(sc, sc, 1);
+      }
+    }
+
+    getCurrentTremorAmplitude() {
+      // 随叠放层数升高，手抖幅度微微增大
+      return Math.min(0.115, 0.0085 + Math.max(0, this.hoverLevel - 1) * 0.0095);
+    }
+
+    update(dt) {
+      const THREE = window.THREE;
+      this.time += dt;
+
+      // 1. 悬空骰子：本地操作端使用双频/三频手抖晃动，观战端对 18Hz 网络位置平滑插值
+      if (this.hoverVisible && this.hoverMesh) {
+        const t = this.time;
+        if (this.isRemoteHover) {
+          const lerpA = 1 - Math.exp(-18 * dt);
+          this.hoverPrevPos.copy(this.hoverCurPos);
+          this.hoverCurPos.lerp(this.remoteHoverPos, lerpA);
+          this.hoverCurQuat.slerp(this.remoteHoverQuat, lerpA);
+        } else {
+          const amp = this.getCurrentTremorAmplitude();
+          const jx = (Math.sin(t * 2.31) * 0.56 + Math.sin(t * 5.73 + 1.1) * 0.30 + Math.sin(t * 9.17 + 2.4) * 0.14) * amp;
+          const jz = (Math.cos(t * 2.87 + 0.5) * 0.56 + Math.sin(t * 6.31 + 2.0) * 0.30 + Math.cos(t * 8.63 + 0.8) * 0.14) * amp;
+          const jy = Math.sin(t * 1.95) * 0.018;
+
+          this.hoverPrevPos.copy(this.hoverCurPos);
+          this.hoverCurPos.set(this.aimX + jx, this.hoverBaseY + jy, this.aimZ + jz);
+          if (dt > 0.001) {
+            this.hoverHandVel.copy(this.hoverCurPos).sub(this.hoverPrevPos).divideScalar(dt);
+            this.hoverHandVel.x = clamp(this.hoverHandVel.x, -1.2, 1.2);
+            this.hoverHandVel.z = clamp(this.hoverHandVel.z, -1.2, 1.2);
+          }
+
+          // 细微的手腕微倾摇晃
+          const tiltAmp = 0.012 + Math.min(0.032, (this.hoverLevel - 1) * 0.0025);
+          const rx = Math.sin(t * 2.13 + 0.4) * tiltAmp;
+          const rz = Math.cos(t * 2.59 + 1.3) * tiltAmp;
+          const qWobble = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz, 'XYZ'));
+          this.hoverCurQuat.copy(qWobble).multiply(this.hoverBaseQuat).normalize();
+        }
+
+        this.hoverMesh.position.copy(this.hoverCurPos);
+        this.hoverMesh.quaternion.copy(this.hoverCurQuat);
+
+        // 柔和落点对准光斑紧贴当前塔顶承接面
+        const sy = this.hoverTargetSurfaceY + 0.006;
+        this.aimSpotMesh.position.set(this.hoverCurPos.x, sy, this.hoverCurPos.z);
+        this.aimShadowMesh.position.set(this.hoverCurPos.x, sy - 0.002, this.hoverCurPos.z);
+        const pulse = 0.96 + Math.sin(t * 3.8) * 0.04;
+        this.aimSpotMesh.scale.set(pulse, pulse, 1);
+        this.aimSpotMesh.material.opacity = 0.76 + Math.sin(t * 3.8) * 0.14;
+
+        // 垂直对准虚线光丝
+        const linePos = this.aimLine.geometry.attributes.position;
+        linePos.setXYZ(0, this.hoverCurPos.x, sy, this.hoverCurPos.z);
+        linePos.setXYZ(1, this.hoverCurPos.x, this.hoverCurPos.y - DIE_HALF, this.hoverCurPos.z);
+        linePos.needsUpdate = true;
+      }
+
+      // 1b. 观战端纯渲染插值（将 25Hz 快照丝滑补间到 60/120Hz 屏幕）
+      if (this.remoteRenderMode) {
+        const netA = 1 - Math.exp(-26 * dt);
+        for (let i = 0; i < this.dynamicMeshes.length; i++) {
+          const node = this.dynamicMeshes[i];
+          if (!node.netTargetPos || !node.netTargetQuat) continue;
+          node.mesh.position.lerp(node.netTargetPos, netA);
+          node.mesh.quaternion.slerp(node.netTargetQuat, netA);
+
+          const p = node.mesh.position;
+          node.shadow.position.x = p.x;
+          node.shadow.position.z = p.z;
+          const h = Math.max(0, p.y - DIE_HALF);
+          const fade = clamp(1 - h / 3.2, 0.08, 1);
+          node.shadow.material.opacity = 0.72 * fade * fade;
+          const sc = 1 + h * 0.12;
+          node.shadow.scale.set(sc, sc, 1);
+        }
+      }
+
+      // 2. 漂浮香槟金尘粒子
+      if (this.goldDust && this.dustMeta) {
+        const pos = this.goldDust.geometry.attributes.position.array;
+        for (let i = 0; i < this.dustMeta.length; i++) {
+          const m = this.dustMeta[i];
+          pos[i * 3] = m.bx + Math.sin(this.time * m.speed + m.phase) * m.amp;
+          pos[i * 3 + 1] = m.by + this.camLookY * 0.55 + Math.cos(this.time * m.speed * 0.72 + m.phase) * m.amp * 0.85;
+          pos[i * 3 + 2] = m.bz + Math.cos(this.time * m.speed * 0.6 + m.phase) * m.amp * 0.7;
+        }
+        this.goldDust.geometry.attributes.position.needsUpdate = true;
+      }
+
+      // 3. 相机平滑阻尼追踪（环绕旋转 + 随塔抬升）
+      const alpha = 1 - Math.exp(-8.5 * dt);
+      this.orbitYaw = lerp(this.orbitYaw, this.targetOrbitYaw, alpha);
+      this.orbitPitch = lerp(this.orbitPitch, this.targetOrbitPitch, alpha);
+      this.orbitDist = lerp(this.orbitDist, this.targetOrbitDist, alpha);
+      this.camLookY = lerp(this.camLookY, this.targetCamLookY, 1 - Math.exp(-5.0 * dt));
+
+      const horiz = Math.cos(this.orbitPitch) * this.orbitDist;
+      const cx = Math.sin(this.orbitYaw) * horiz;
+      const cy = Math.max(0.45, this.camLookY + Math.sin(this.orbitPitch) * this.orbitDist);
+      const cz = Math.cos(this.orbitYaw) * horiz;
+
+      this.camera.position.set(cx, cy, cz);
+      this.camera.lookAt(0, this.camLookY, 0);
+
+      // 主光与阴影正交框跟随塔高平滑上移，保证高塔顶部与底座阴影始终清晰锐利
+      const focusY = Math.max(0, this.camLookY - 0.85);
+      this.keyLightTarget.position.set(0, focusY, 0);
+      this.keyLight.position.set(-9.2, 7.2 + focusY, 3.8);
+      const desiredSc = clamp(6.2 + focusY * 0.85, 6.2, 14.0);
+      if (Math.abs(this.keyLight.shadow.camera.right - desiredSc) > 0.15) {
+        this.keyLight.shadow.camera.left = -desiredSc;
+        this.keyLight.shadow.camera.right = desiredSc;
+        this.keyLight.shadow.camera.top = desiredSc;
+        this.keyLight.shadow.camera.bottom = -desiredSc;
+        this.keyLight.shadow.camera.updateProjectionMatrix();
+      }
+      if (this.spotLight) {
+        this.spotLight.position.y = 12.8 + focusY;
+        this.spotLight.target.position.y = 0.6 + focusY;
+      }
+
+      this.renderer.render(this.scene, this.camera);
+    }
+
+    resize() {
+      const w = Math.max(1, Math.round(this.mountEl.clientWidth || this.mountEl.getBoundingClientRect().width || window.innerWidth));
+      const h = Math.max(1, Math.round(this.mountEl.clientHeight || this.mountEl.getBoundingClientRect().height || window.innerHeight));
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h, false);
+    }
+  }
+
+  window.StackScene3D = StackScene3D;
+  window.STACK_FACE_ROTATIONS = FACE_ROTATIONS;
+})();

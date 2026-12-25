@@ -23,7 +23,9 @@
         legend: 'audio/voice/legend.mp3?v=4',
         so_close: 'audio/voice/so_close.mp3?v=4',
         new_record: 'audio/voice/new_record.mp3?v=4',
-        game_over: 'audio/voice/game_over.mp3?v=4'
+        game_over: 'audio/voice/game_over.mp3?v=4',
+        cloud: 'audio/voice/cloud.mp3?v=4',
+        space: 'audio/voice/space.mp3?v=4'
       };
       this.voiceRawBuffers = new Map();
       this.voiceDecoded = new Map();
@@ -764,6 +766,35 @@
         osc.start(now + delay);
         osc.stop(now + delay + 0.16);
       });
+    }
+
+    // 冲出大气层宇宙低频轰鸣音效
+    spaceRumbleSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const dur = 1.65;
+      const o1 = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      const g = ctx.createGain();
+      o1.type = 'sine';
+      o2.type = 'triangle';
+      o1.frequency.setValueAtTime(52, now);
+      o1.frequency.exponentialRampToValueAtTime(38, now + dur);
+      o2.frequency.setValueAtTime(104, now);
+      o2.frequency.exponentialRampToValueAtTime(156, now + dur * 0.6);
+      o2.frequency.exponentialRampToValueAtTime(78, now + dur);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.14 * this.voiceDuck, now + 0.32);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      o1.connect(g);
+      o2.connect(g);
+      g.connect(ctx.destination);
+      o1.start(now);
+      o2.start(now);
+      o1.stop(now + dur + 0.05);
+      o2.stop(now + dur + 0.05);
     }
 
     // 飞碟来袭科幻预警音效（双波段颤音）

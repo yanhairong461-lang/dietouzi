@@ -744,6 +744,7 @@
       const THREE = window.THREE;
       // 继承【大话骰】三点影棚高反差光影布局
       const hemi = new THREE.HemisphereLight(0xffffff, 0x9ab0d4, 0.34);
+      this.hemiLight = hemi;
       this.scene.add(hemi);
 
       const key = new THREE.DirectionalLight(0xfffdf9, 2.45);
@@ -1779,6 +1780,296 @@
       this._emitFx(pos.x, pos.y + 0.1, pos.z, 10, { color: [1.0, 0.82, 0.36], speed: 0.8, up: 0.9, life: 0.95, grav: -0.35 });
     }
 
+    // ====== 「冲出大气层」4 阶段海拔视觉奇观（平滑插值，对象池 <= 135 粒子） ======
+    _ensureAltitudeVisuals() {
+      if (this._altInit) return;
+      this._altInit = true;
+      const THREE = window.THREE;
+      this._targetAltLayer = 0;
+      this._curAltLayer = 0;
+
+      // 1) 轻量化天空渐变球壳（第 7 层起平滑淡入，承载都市夜空 → 金辉云海晚霞 → 宇宙深空）
+      const skyGeo = new THREE.SphereGeometry(64, 16, 12);
+      const posAttr = skyGeo.attributes.position;
+      const vCols = new Float32Array(posAttr.count * 3);
+      skyGeo.setAttribute('color', new THREE.BufferAttribute(vCols, 3));
+      this._skyMat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.BackSide,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        fog: false
+      });
+      this._skyDome = new THREE.Mesh(skyGeo, this._skyMat);
+      this._skyDome.visible = false;
+      this._skyDome.renderOrder = -10;
+      this.scene.add(this._skyDome);
+
+      // 2) 阶段 2（7~13层）：远景微缩都市天际线 + 霓虹灯火粒子（32 颗）
+      this._cityGroup = new THREE.Group();
+      this._cityGroup.visible = false;
+      const cPos = new Float32Array(32 * 3);
+      const cCol = new Float32Array(32 * 3);
+      const neonPal = [[0.22, 0.88, 1.0], [1.0, 0.68, 0.25], [1.0, 0.32, 0.68], [0.65, 0.45, 1.0]];
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+        const rad = 18 + Math.random() * 14;
+        cPos[i * 3] = Math.cos(a) * rad;
+        cPos[i * 3 + 1] = -2.5 + Math.random() * 4.2;
+        cPos[i * 3 + 2] = Math.sin(a) * rad;
+        const nc = neonPal[i % neonPal.length];
+        cCol[i * 3] = nc[0];
+        cCol[i * 3 + 1] = nc[1];
+        cCol[i * 3 + 2] = nc[2];
+      }
+      const cGeo = new THREE.BufferGeometry();
+      cGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3));
+      cGeo.setAttribute('color', new THREE.BufferAttribute(cCol, 3));
+      this._cityMat = new THREE.PointsMaterial({
+        size: 0.42,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false
+      });
+      this._cityGroup.add(new THREE.Points(cGeo, this._cityMat));
+      this.scene.add(this._cityGroup);
+
+      // 3) 阶段 3（14~21层）：柔和云海面片 + 两侧飘过云雾粒子池（38 颗）
+      this._cloudGroup = new THREE.Group();
+      this._cloudGroup.visible = false;
+      const clCanvas = document.createElement('canvas');
+      clCanvas.width = 128;
+      clCanvas.height = 128;
+      const cg = clCanvas.getContext('2d');
+      const crg = cg.createRadialGradient(64, 64, 8, 64, 64, 60);
+      crg.addColorStop(0, 'rgba(255, 224, 198, 0.72)');
+      crg.addColorStop(0.5, 'rgba(255, 186, 168, 0.34)');
+      crg.addColorStop(1, 'rgba(255, 186, 168, 0)');
+      cg.fillStyle = crg;
+      cg.fillRect(0, 0, 128, 128);
+      const cloudTex = new THREE.CanvasTexture(clCanvas);
+
+      const clPos = new Float32Array(38 * 3);
+      this._cloudMeta = [];
+      for (let i = 0; i < 38; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 5.5 + Math.random() * 14.0;
+        const yOff = -4.5 + Math.random() * 8.5;
+        clPos[i * 3] = Math.cos(ang) * rad;
+        clPos[i * 3 + 1] = yOff;
+        clPos[i * 3 + 2] = Math.sin(ang) * rad;
+        this._cloudMeta.push({ ang, rad, yOff, speed: 0.05 + Math.random() * 0.08 });
+      }
+      const clGeo = new THREE.BufferGeometry();
+      clGeo.setAttribute('position', new THREE.BufferAttribute(clPos, 3));
+      this._cloudMat = new THREE.PointsMaterial({
+        map: cloudTex,
+        size: 3.4,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        fog: false
+      });
+      this._cloudPoints = new THREE.Points(clGeo, this._cloudMat);
+      this._cloudPoints.frustumCulled = false;
+      this._cloudGroup.add(this._cloudPoints);
+
+      // 下方远景云海圆盘
+      const seaMat = new THREE.MeshBasicMaterial({
+        map: cloudTex,
+        color: 0xffc6a8,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        fog: false
+      });
+      this._cloudSeaMat = seaMat;
+      const seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(46, 46), seaMat);
+      seaMesh.rotation.x = -Math.PI / 2;
+      seaMesh.position.y = -4.5;
+      this._cloudGroup.add(seaMesh);
+      this.scene.add(this._cloudGroup);
+
+      // 4) 阶段 4（22层+）：璀璨星河粒子池（65 颗）+ 下方蓝色地球弧线 + 偶尔流星
+      this._spaceGroup = new THREE.Group();
+      this._spaceGroup.visible = false;
+      const sPos = new Float32Array(65 * 3);
+      const sCol = new Float32Array(65 * 3);
+      for (let i = 0; i < 65; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const rad = 34 + Math.random() * 18;
+        sPos[i * 3] = rad * Math.sin(phi) * Math.cos(theta);
+        sPos[i * 3 + 1] = rad * Math.cos(phi);
+        sPos[i * 3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
+        const tint = i % 5 === 0 ? [0.65, 0.85, 1.0] : (i % 7 === 0 ? [1.0, 0.88, 0.65] : [0.96, 0.98, 1.0]);
+        sCol[i * 3] = tint[0];
+        sCol[i * 3 + 1] = tint[1];
+        sCol[i * 3 + 2] = tint[2];
+      }
+      const sGeo = new THREE.BufferGeometry();
+      sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+      sGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
+      this._spaceStarMat = new THREE.PointsMaterial({
+        size: 0.42,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false
+      });
+      this._spaceGroup.add(new THREE.Points(sGeo, this._spaceStarMat));
+
+      // 下方极简弧形地球轮廓（蓝色大气微光）
+      const earthGeo = new THREE.SphereGeometry(26, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.42);
+      this._earthMat = new THREE.MeshBasicMaterial({
+        color: 0x164e9a,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        fog: false
+      });
+      this._earthMesh = new THREE.Mesh(earthGeo, this._earthMat);
+      this._earthMesh.position.set(0, -32.5, 0);
+      this._spaceGroup.add(this._earthMesh);
+
+      // 流星（每隔 6~9s 远景划过）
+      const mGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(-2.6, 0.9, 0)
+      ]);
+      this._meteorMat = new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0, fog: false });
+      this._meteor = new THREE.Line(mGeo, this._meteorMat);
+      this._spaceGroup.add(this._meteor);
+      this._meteorTimer = 4.5;
+      this._meteorState = null;
+
+      this.scene.add(this._spaceGroup);
+    }
+
+    setAltitudeLayers(layers) {
+      this._ensureAltitudeVisuals();
+      this._targetAltLayer = Math.max(0, Number(layers) || 0);
+    }
+
+    _updateAltitudeVisuals(dt) {
+      if (!this._altInit) return;
+      const THREE = window.THREE;
+      this._curAltLayer = THREE.MathUtils.lerp(this._curAltLayer, this._targetAltLayer, 1 - Math.exp(-2.2 * dt));
+      const lv = this._curAltLayer;
+
+      // 计算 4 阶段平滑权重（无缝过渡）
+      const tCity = THREE.MathUtils.clamp((lv - 6.0) / 2.2, 0, 1);
+      const tCloud = THREE.MathUtils.clamp((lv - 13.0) / 2.2, 0, 1);
+      const tSpace = THREE.MathUtils.clamp((lv - 21.0) / 2.2, 0, 1);
+
+      // 1) 天空渐变球壳（跟随相机中心）
+      this._skyDome.position.set(0, this.camLookY, 0);
+      this._skyDome.visible = tCity > 0.01;
+      if (this._skyDome.visible) {
+        this._skyMat.opacity = tCity;
+        const cTop = new THREE.Color(0x040b24).lerp(new THREE.Color(0x281548), tCloud).lerp(new THREE.Color(0x02030b), tSpace);
+        const cMid = new THREE.Color(0x0d1c48).lerp(new THREE.Color(0xb8445c), tCloud).lerp(new THREE.Color(0x070c22), tSpace);
+        const cBot = new THREE.Color(0x162552).lerp(new THREE.Color(0xf6a252), tCloud).lerp(new THREE.Color(0x0a1c42), tSpace);
+        const pos = this._skyDome.geometry.attributes.position;
+        const col = this._skyDome.geometry.attributes.color;
+        const tmp = this._altTmpCol || (this._altTmpCol = new THREE.Color());
+        for (let i = 0; i < pos.count; i++) {
+          const ny = THREE.MathUtils.clamp(pos.getY(i) / 64, -1, 1);
+          if (ny >= 0) tmp.copy(cMid).lerp(cTop, ny);
+          else tmp.copy(cMid).lerp(cBot, -ny);
+          col.setXYZ(i, tmp.r, tmp.g, tmp.b);
+        }
+        col.needsUpdate = true;
+      }
+
+      // 2) 雾效与主光/环境光平滑插值（若正在高空失重，保留失重太空覆盖）
+      const zeroGActive = this._zeroGInit && this._zeroGCur > 0.05;
+      if (this.scene.fog && !zeroGActive) {
+        const fogCol = new THREE.Color(0x030d28)
+          .lerp(new THREE.Color(0x071436), tCity)
+          .lerp(new THREE.Color(0x5c2c3e), tCloud)
+          .lerp(new THREE.Color(0x02030c), tSpace);
+        this.scene.fog.color.copy(fogCol);
+        this.scene.fog.density = THREE.MathUtils.lerp(0.022, 0.016, tCity) * (1 - tSpace * 0.65);
+      }
+      if (this.keyLight) {
+        const keyCol = new THREE.Color(0xfffdf9)
+          .lerp(new THREE.Color(0xeef5ff), tCity)
+          .lerp(new THREE.Color(0xffdcb0), tCloud)
+          .lerp(new THREE.Color(0xdbeafe), tSpace);
+        this.keyLight.color.copy(keyCol);
+      }
+      if (this.hemiLight) {
+        this.hemiLight.intensity = THREE.MathUtils.lerp(0.34, 0.42, tCloud) * (1 - tSpace * 0.15);
+      }
+
+      // 3) 霓虹都市远景（7~13层最显眼，进云海后渐隐）
+      const cityAlpha = tCity * (1 - tCloud);
+      this._cityGroup.visible = cityAlpha > 0.02;
+      if (this._cityGroup.visible) {
+        this._cityGroup.position.y = Math.max(0, this.camLookY - 4.5);
+        this._cityGroup.rotation.y += dt * 0.015;
+        this._cityMat.opacity = cityAlpha * (0.72 + Math.sin(this.time * 4.2) * 0.16);
+      }
+
+      // 4) 金辉云海与飘过云雾粒子（14~21层最显眼，进太空后渐隐）
+      const cloudAlpha = tCloud * (1 - tSpace);
+      this._cloudGroup.visible = cloudAlpha > 0.02;
+      if (this._cloudGroup.visible) {
+        this._cloudGroup.position.y = this.camLookY;
+        this._cloudMat.opacity = cloudAlpha * 0.65;
+        this._cloudSeaMat.opacity = cloudAlpha * 0.52;
+        const pArr = this._cloudPoints.geometry.attributes.position.array;
+        for (let i = 0; i < this._cloudMeta.length; i++) {
+          const m = this._cloudMeta[i];
+          m.ang += m.speed * dt;
+          pArr[i * 3] = Math.cos(m.ang) * m.rad;
+          pArr[i * 3 + 1] = m.yOff + Math.sin(this.time * 0.6 + i) * 0.22;
+          pArr[i * 3 + 2] = Math.sin(m.ang) * m.rad;
+        }
+        this._cloudPoints.geometry.attributes.position.needsUpdate = true;
+      }
+
+      // 5) 璀璨宇宙太空（22层+：星空 + 下方蓝色地球弧线 + 偶尔流星）
+      this._spaceGroup.visible = tSpace > 0.02;
+      if (this._spaceGroup.visible) {
+        this._spaceGroup.position.y = this.camLookY;
+        this._spaceStarMat.opacity = tSpace * (0.85 + Math.sin(this.time * 2.4) * 0.12);
+        this._earthMat.opacity = tSpace * 0.68;
+        this._earthMesh.rotation.y += dt * 0.02;
+
+        if (!this._meteorState) {
+          this._meteorTimer -= dt;
+          if (this._meteorTimer <= 0) {
+            this._meteorTimer = 6.5 + Math.random() * 3.5;
+            this._meteorState = { t: 0, dur: 0.9, sx: -16 + Math.random() * 12, sy: 9 + Math.random() * 6, sz: -26 };
+          }
+          this._meteorMat.opacity = 0;
+        } else {
+          this._meteorState.t += dt;
+          const k = this._meteorState.t / this._meteorState.dur;
+          if (k >= 1) {
+            this._meteorState = null;
+            this._meteorMat.opacity = 0;
+          } else {
+            this._meteor.position.set(
+              this._meteorState.sx + k * 24,
+              this._meteorState.sy - k * 9,
+              this._meteorState.sz
+            );
+            this._meteorMat.opacity = tSpace * Math.sin(k * Math.PI) * 0.9;
+          }
+        }
+      }
+    }
+
     // ====== 魔鬼转盘 3D 发光刻度圆盘 ======
     _ensureTurntableDisc() {
       if (this._turntableDisc) return;
@@ -2765,6 +3056,7 @@
         }
       }
 
+      this._updateAltitudeVisuals(dt);
       this._updateFx(dt);
 
       // 主光与阴影正交框跟随塔高平滑上移，保证高塔顶部与底座阴影始终清晰锐利

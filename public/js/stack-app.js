@@ -282,6 +282,7 @@
     lastDevilContractLayer: 0,
     ufoCooldown: 18,
     ufoEvent: null, // { phase: 'warn'|'fly'|'crash', elapsed, fromLeft, x, y, z, dirX, dirZ, vy, hit }
+    lastAltStage: 0,
     pendingWildWind: null,
     pendingForceHeavyIron: false,
     windDelayTimer: null
@@ -682,6 +683,25 @@
       !$('poster-modal').classList.contains('hidden') ||
       !$('quick-chat-popover').classList.contains('hidden') ||
       !$('devil-contract-modal').classList.contains('hidden');
+  }
+
+  function updateAltitudeStage(layers) {
+    if (scene3d) scene3d.setAltitudeLayers(layers);
+    const stage = layers >= 22 ? 3 : (layers >= 14 ? 2 : (layers >= 7 ? 1 : 0));
+    if (stage > state.lastAltStage) {
+      state.lastAltStage = stage;
+      if (stage === 1) {
+        showToast('🏙️ 穿透屋顶 · 鸟瞰都市');
+      } else if (stage === 2) {
+        showToast('☁️ 冲上云霄 · 云海晚霞');
+        window.DiceAudio.windSound(1400);
+        window.DiceAudio.playVoice('cloud');
+      } else if (stage === 3) {
+        showToast('🌌 冲出大气层 · 步入太空');
+        window.DiceAudio.spaceRumbleSound();
+        window.DiceAudio.playVoice('space');
+      }
+    }
   }
 
   function updateDevilPillUI() {
@@ -1319,10 +1339,14 @@
       state.brokenScoreRecord = false;
       state.perfectCombo = 0;
       state.maxCombo = 0;
+      state.lastAltStage = 0;
+      if (scene3d) scene3d.setAltitudeLayers(0);
       const scEl = $('hud-score-num');
       if (scEl) scEl.textContent = '0';
       state.recordCelebrated = false;
       state.lastBestLineVal = -1;
+    } else {
+      updateAltitudeStage(state.stackedValues.length);
     }
     state.pendingResult = null;
     state.serverTimeOffsetMs = (matchPayload.serverNow || Date.now()) - Date.now();
@@ -1614,6 +1638,8 @@
     state.devilContract = null;
     state.pendingSuperBounceBonus = false;
     state.ufoCooldown = 15 + Math.random() * 10;
+    state.lastAltStage = 0;
+    if (scene3d) scene3d.setAltitudeLayers(0);
     clearUfoEvent();
     cancelBulletTime();
     const dModalReset = $('devil-contract-modal');
@@ -1750,6 +1776,7 @@
     }
     state.stackedValues.push(faceVal);
     const layers = state.stackedValues.length;
+    updateAltitudeStage(layers);
     // 【百变危楼 / 魔鬼转盘】单机点数 1/6 彩蛋 + 转盘每 5 层反向
     if (state.gameMode === 'turntable' && layers >= 5 && layers % 5 === 0) {
       physics.reverseTurntable();
@@ -2981,6 +3008,7 @@
         triggerTableShake: (i, d) => physics.triggerTableShake(i, d),
         applyWind: (dir, s, d) => physics.applyWind(dir, s, d),
         triggerZeroGravity: () => physics.triggerZeroGravity(),
+        setAltitudePreview: (lv) => updateAltitudeStage(lv),
         reset: resetSoloGame,
         setOverviewMode,
         isOverview: () => state.isOverview,

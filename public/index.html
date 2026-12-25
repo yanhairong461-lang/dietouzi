@@ -41,6 +41,12 @@
       </div>
     </header>
 
+    <!-- 右上角独立悬浮按钮组：「经典模式 ⇄ 百变危楼」+「全景预览」（不遮挡主操作区） -->
+    <div class="corner-controls-right">
+      <button id="btn-mode-toggle" class="btn-mode-toggle" type="button" title="切换游戏模式：经典模式 / 百变危楼">🎲 经典模式</button>
+      <button id="btn-overview-toggle" class="btn-overview-toggle" type="button" aria-pressed="false" title="切换全景预览视角 (快捷键 V)">🔭 全景</button>
+    </div>
+
     <!-- 顶部中央：联机回合栏 + 15s 倒计时 / 屏息稳定进度条 / 操作微提示 -->
     <div class="top-center-stack">
       <!-- 联机回合头像席位与状态栏 -->
@@ -57,6 +63,9 @@
         <span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i></span>
         <span id="voice-wave-name" class="voice-wave-name"></span>
       </div>
+
+      <!-- 百变危楼：当前骰子材质小提示条 -->
+      <div id="material-pill" class="material-pill hidden" aria-live="polite"></div>
 
       <!-- 1.5s 屏息稳定进度胶囊 -->
       <div id="breath-pill" class="breath-pill hidden" aria-live="polite">

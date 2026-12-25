@@ -1522,3 +1522,102 @@ button.room-pill:active {
 .poster-actions > * {
   flex: 1;
 }
+
+/* ====== 右上角独立悬浮按钮组（模式切换 + 全景预览） ====== */
+.corner-controls-right {
+  position: fixed;
+  top: calc(54px + env(safe-area-inset-top, 0px));
+  right: 14px;
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.btn-mode-toggle,
+.btn-overview-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--gold-line);
+  background: var(--glass);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  color: var(--ivory);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: var(--glass-highlight), 0 6px 20px rgba(0, 0, 0, 0.34);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.btn-mode-toggle:active,
+.btn-overview-toggle:active {
+  transform: scale(0.94);
+}
+
+.btn-mode-toggle.is-wild {
+  color: #fff6df;
+  border-color: rgba(242, 220, 166, 0.92);
+  background: linear-gradient(180deg, rgba(230, 190, 104, 0.32) 0%, rgba(16, 42, 88, 0.88) 100%);
+  box-shadow: var(--glass-highlight), 0 0 16px rgba(240, 200, 117, 0.32), 0 6px 20px rgba(0, 0, 0, 0.42);
+}
+
+.btn-overview-toggle.is-active {
+  color: var(--gold-bright);
+  border-color: rgba(242, 220, 166, 0.92);
+  background: linear-gradient(180deg, rgba(235, 100, 61, 0.34) 0%, rgba(16, 42, 88, 0.88) 100%);
+  box-shadow: var(--glass-highlight), 0 0 16px rgba(240, 200, 117, 0.34), 0 6px 20px rgba(0, 0, 0, 0.42);
+}
+
+/* ====== 百变危楼：当前骰子材质小提示条 ====== */
+.material-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: rgba(6, 16, 40, 0.78);
+  border: 1px solid var(--gold-line);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--ivory);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: var(--glass-highlight), 0 6px 20px rgba(0, 0, 0, 0.34);
+}
+
+.material-pill .mat-desc {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(250, 246, 238, 0.78);
+}
+
+.material-pill.mat-ice {
+  border-color: rgba(143, 216, 255, 0.88);
+  color: #cbeeff;
+}
+
+.material-pill.mat-heavy_iron {
+  border-color: rgba(148, 163, 184, 0.85);
+  color: #e2e8f0;
+}
+
+.material-pill.mat-jelly {
+  border-color: rgba(255, 112, 156, 0.90);
+  color: #ffd1e0;
+}
+
+.material-pill.mat-glue {
+  border-color: rgba(242, 210, 120, 0.95);
+  color: #fff0be;
+  box-shadow: var(--glass-highlight), 0 0 14px rgba(240, 200, 105, 0.28), 0 6px 20px rgba(0, 0, 0, 0.38);
+}

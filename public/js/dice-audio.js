@@ -1,7 +1,9 @@
 (function () {
   /**
-   * 继承并扩展【大话骰（来一局）】PorcelainAudio 合成音效引擎
-   * 零外部音频依赖，Web Audio API 实时合成温润骨瓷 / 亚克力碰撞质感与天鹅绒落桌低频。
+   * 继承并升级【大话骰（来一局）】PorcelainAudio 合成音效引擎
+   * 1. 修复 Web Audio API 首次手势解锁与挂起恢复问题（每次手势及发声前均检测 resume）。
+   * 2. 支持 normal（骨瓷）、ice（冰晶）、heavy_iron（重铁）、jelly（果冻）、glue（胶水）
+   *    四种特殊材质的专属碰撞、落地、倒塌以及短暂侧风音效。
    */
   class PorcelainAudio {
     constructor() {
@@ -12,9 +14,9 @@
       this.pairCooldowns = new Map();
       this.voiceDuck = 1.0;
 
-      const onFirstGesture = () => this.unlock();
-      ['touchstart', 'pointerdown', 'click', 'keydown'].forEach((ev) => {
-        document.addEventListener(ev, onFirstGesture, { passive: true, capture: true });
+      const onGesture = () => this.unlock();
+      ['pointerdown', 'touchstart', 'mousedown', 'click', 'keydown'].forEach((ev) => {
+        document.addEventListener(ev, onGesture, { passive: true, capture: true });
       });
       document.addEventListener('WeixinJSBridgeReady', () => this.unlock(), false);
     }
@@ -31,20 +33,46 @@
       return this.ctx;
     }
 
+    ensureReadyCtx() {
+      const ctx = this.ensureCtx();
+      if (!ctx) return null;
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (ctx.state === 'running') this.unlocked = true;
+            }).catch(() => {});
+          }
+        } catch (_) {}
+      } else if (ctx.state === 'running') {
+        this.unlocked = true;
+      }
+      return ctx;
+    }
+
     unlock() {
       const ctx = this.ensureCtx();
       if (!ctx) return;
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
+      if (ctx.state !== 'running') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (ctx.state === 'running') this.unlocked = true;
+            }).catch(() => {});
+          }
+        } catch (_) {}
       }
       if (!this.unlocked) {
         try {
+          // 1-sample silent buffer unlocks iOS WKWebView / Safari / WeChat audio reliably
           const buf = ctx.createBuffer(1, 1, 22050);
           const src = ctx.createBufferSource();
           src.buffer = buf;
           src.connect(ctx.destination);
           src.start(0);
-          this.unlocked = true;
+          if (ctx.state === 'running') this.unlocked = true;
         } catch (_) {}
       }
     }
@@ -59,17 +87,8 @@
       return this.muted;
     }
 
-    // 与大话骰完全一致的骨瓷清脆磕碰基音，新增 pitchMul 以支持速度动态音调
-    ceramicClink(intensity = 1, delay = 0, pitchMul = 1.0) {
-      if (this.muted) return;
-      const ctx = this.ensureCtx();
-      if (!ctx) return;
-      const now = ctx.currentTime + delay;
-      const vol = Math.min(1.4, Math.max(0.08, intensity)) * this.voiceDuck;
-      const jitter = (0.91 + Math.random() * 0.18) * pitchMul;
-
-      // 温润瓷面撞击短促噪点（无刺耳嘶声）
-      const dur = 0.024 + Math.random() * 0.012;
+    // 工具：短促噪声爆发
+    _noiseBurst(ctx, now, dur, filterType, freq, Q, peakGain) {
       const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -78,24 +97,32 @@
       }
       const nSrc = ctx.createBufferSource();
       nSrc.buffer = buf;
-
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime((1850 + Math.random() * 1100) * jitter, now);
-      bp.Q.setValueAtTime(2.4, now);
-
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.0001, now);
-      nGain.gain.linearRampToValueAtTime(0.08 * vol, now + 0.003);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-      nSrc.connect(bp);
-      bp.connect(nGain);
-      nGain.connect(ctx.destination);
+      const flt = ctx.createBiquadFilter();
+      flt.type = filterType;
+      flt.frequency.setValueAtTime(Math.min(14000, Math.max(80, freq)), now);
+      if (Q) flt.Q.setValueAtTime(Q, now);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(peakGain, now + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      nSrc.connect(flt);
+      flt.connect(g);
+      g.connect(ctx.destination);
       nSrc.start(now);
-      nSrc.stop(now + dur + 0.01);
+      nSrc.stop(now + dur + 0.015);
+    }
 
-      // 温润骨瓷 / 亚克力三组泛音
+    // 1) 普通骨瓷碰撞
+    ceramicClink(intensity = 1, delay = 0, pitchMul = 1.0) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const vol = Math.min(1.4, Math.max(0.08, intensity)) * this.voiceDuck;
+      const jitter = (0.91 + Math.random() * 0.18) * pitchMul;
+
+      this._noiseBurst(ctx, now, 0.024 + Math.random() * 0.012, 'bandpass', (1850 + Math.random() * 1100) * jitter, 2.4, 0.08 * vol);
+
       const partials = [
         { f: 1680 * jitter, g: 0.056 * vol, d: 0.056 },
         { f: 2780 * jitter, g: 0.032 * vol, d: 0.040 },
@@ -112,85 +139,189 @@
         osc.connect(g);
         g.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + p.d + 0.01);
+        osc.stop(now + p.d + 0.012);
       });
     }
 
-    // 新增：根据碰撞瞬间相对速度动态调节音量与音调
-    diceImpact(relSpeed = 1.0, options = {}) {
+    // 2) 冰块骰碰撞：高频清脆冰晶泛音
+    iceClink(intensity = 1, delay = 0, pitchMul = 1.0) {
       if (this.muted) return;
-      if (relSpeed < 0.08) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const vol = Math.min(1.4, Math.max(0.08, intensity)) * this.voiceDuck;
+      const jitter = (0.94 + Math.random() * 0.16) * pitchMul;
 
+      this._noiseBurst(ctx, now, 0.028, 'highpass', 3600 * jitter, 1.5, 0.075 * vol);
+
+      const partials = [
+        { f: 3200 * jitter, g: 0.055 * vol, d: 0.095 },
+        { f: 5150 * jitter, g: 0.036 * vol, d: 0.072 },
+        { f: 7400 * jitter, g: 0.020 * vol, d: 0.055 }
+      ];
+      partials.forEach((p) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(Math.min(14000, p.f), now);
+        osc.frequency.exponentialRampToValueAtTime(Math.min(14000, p.f * 1.03), now + p.d);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(p.g, now + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + p.d);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + p.d + 0.015);
+      });
+    }
+
+    // 3) 重铁骰碰撞：厚重暗沉金属铿锵声
+    ironClang(intensity = 1, delay = 0, pitchMul = 1.0) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const vol = Math.min(1.4, Math.max(0.1, intensity)) * this.voiceDuck;
+      const jitter = (0.94 + Math.random() * 0.12) * pitchMul;
+
+      this._noiseBurst(ctx, now, 0.045, 'bandpass', 620 * jitter, 1.8, 0.12 * vol);
+
+      // 金属非谐振泛音
+      const partials = [
+        { type: 'triangle', f: 190 * jitter, g: 0.13 * vol, d: 0.18 },
+        { type: 'triangle', f: 445 * jitter, g: 0.08 * vol, d: 0.15 },
+        { type: 'sawtooth', f: 930 * jitter, g: 0.028 * vol, d: 0.11 },
+        { type: 'sine', f: 1580 * jitter, g: 0.026 * vol, d: 0.09 }
+      ];
+      partials.forEach((p) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = p.type;
+        osc.frequency.setValueAtTime(Math.max(60, p.f), now);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(p.g, now + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + p.d);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + p.d + 0.02);
+      });
+    }
+
+    // 4) 果冻骰碰撞：Q 弹弯音 "Duang"
+    jellyBoing(intensity = 1, delay = 0, pitchMul = 1.0) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const vol = Math.min(1.35, Math.max(0.1, intensity)) * this.voiceDuck;
+      const p = Math.max(0.7, pitchMul);
+
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220 * p, now);
+      osc.frequency.exponentialRampToValueAtTime(490 * p, now + 0.045);
+      osc.frequency.exponentialRampToValueAtTime(290 * p, now + 0.11);
+      osc.frequency.exponentialRampToValueAtTime(370 * p, now + 0.17);
+      osc.frequency.exponentialRampToValueAtTime(310 * p, now + 0.24);
+
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.16 * vol, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    }
+
+    // 5) 胶水骰碰撞：柔和粘滞闷响
+    glueStick(intensity = 1, delay = 0, pitchMul = 1.0) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const vol = Math.min(1.2, Math.max(0.1, intensity)) * this.voiceDuck;
+
+      this._noiseBurst(ctx, now, 0.042, 'lowpass', 420 * pitchMul, 1.0, 0.12 * vol);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(360 * pitchMul, now);
+      osc.frequency.exponentialRampToValueAtTime(160 * pitchMul, now + 0.075);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.09 * vol, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    }
+
+    _playTimbreImpact(timbre, intensity, delay, pitchMul) {
+      if (timbre === 'ice') this.iceClink(intensity, delay, pitchMul);
+      else if (timbre === 'heavy_iron') this.ironClang(intensity, delay, pitchMul);
+      else if (timbre === 'jelly') this.jellyBoing(intensity, delay, pitchMul);
+      else if (timbre === 'glue') this.glueStick(intensity, delay, pitchMul);
+      else this.ceramicClink(intensity, delay, pitchMul);
+    }
+
+    // 根据碰撞瞬间相对速度与材质音色动态合成碰撞声
+    diceImpact(relSpeed = 1.0, options = {}) {
+      if (this.muted || relSpeed < 0.08) return;
       const pairKey = options.pairKey || 'default';
       const nowMs = performance.now();
       const last = this.pairCooldowns.get(pairKey) || 0;
       if (nowMs - last < 28) return;
       this.pairCooldowns.set(pairKey, nowMs);
-      if (this.pairCooldowns.size > 128) {
-        this.pairCooldowns.clear();
-      }
+      if (this.pairCooldowns.size > 128) this.pairCooldowns.clear();
 
       const norm = Math.max(0, Math.min(1, (relSpeed - 0.08) / 4.2));
       const curved = Math.pow(norm, 0.72);
       const gainMul = options.gainMul || 1.0;
-      const basePitch = options.pitchMul || 1.0;
+      const timbre = options.timbre || 'normal';
+      const intensity = (0.14 + curved * 1.2) * gainMul;
+      const pitch = (options.pitchMul || 1.0) * (0.88 + curved * 0.36);
 
-      const intensity = (0.12 + curved * 1.22) * gainMul;
-      const pitch = basePitch * (0.86 + curved * 0.42);
-      this.ceramicClink(intensity, 0, pitch);
-
-      // 较强撞击时叠加极短促的微颤回响
-      if (relSpeed > 1.35) {
-        this.ceramicClink(intensity * 0.34, 0.022 + Math.random() * 0.014, pitch * 1.04);
+      this._playTimbreImpact(timbre, intensity, 0, pitch);
+      if (relSpeed > 1.35 && timbre !== 'jelly') {
+        this._playTimbreImpact(timbre, intensity * 0.34, 0.025 + Math.random() * 0.014, pitch * 1.04);
       }
     }
 
-    // 与大话骰一致的深蓝天鹅绒桌面着陆低频
-    feltThud(intensity = 1, pitchMul = 1.0) {
+    // 深蓝天鹅绒桌面着陆低频（支持分材质尾音）
+    feltThud(intensity = 1, pitchMul = 1.0, timbre = 'normal') {
       if (this.muted) return;
-      const ctx = this.ensureCtx();
+      const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
-      const vol = Math.min(1.25, Math.max(0.14, intensity)) * this.voiceDuck;
+      const vol = Math.min(1.3, Math.max(0.14, intensity)) * this.voiceDuck;
+
+      if (timbre === 'jelly') {
+        this.jellyBoing(vol * 1.05, 0, pitchMul * 0.92);
+        return;
+      }
+
+      const fStart = timbre === 'heavy_iron' ? 84 : (timbre === 'ice' ? 145 : 110);
+      const fEnd = timbre === 'heavy_iron' ? 30 : (timbre === 'ice' ? 68 : 48);
+      const thudDur = timbre === 'heavy_iron' ? 0.24 : 0.16;
 
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(110 * pitchMul, now);
-      osc.frequency.exponentialRampToValueAtTime(48 * pitchMul, now + 0.145);
+      osc.frequency.setValueAtTime(fStart * pitchMul, now);
+      osc.frequency.exponentialRampToValueAtTime(fEnd * pitchMul, now + thudDur);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.24 * vol, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.175);
+      gain.gain.linearRampToValueAtTime((timbre === 'heavy_iron' ? 0.32 : 0.24) * vol, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + thudDur + 0.03);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.19);
+      osc.stop(now + thudDur + 0.05);
 
-      const dur = 0.095;
-      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.36));
-      }
-      const nSrc = ctx.createBufferSource();
-      nSrc.buffer = buf;
-
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(220, now);
-
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.15 * vol, now);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-      nSrc.connect(lp);
-      lp.connect(nGain);
-      nGain.connect(ctx.destination);
-      nSrc.start(now);
-      nSrc.stop(now + dur + 0.01);
-
-      this.ceramicClink(0.28 * vol, 0.028, pitchMul);
+      this._noiseBurst(ctx, now, 0.095, 'lowpass', timbre === 'heavy_iron' ? 160 : 220, 0.8, 0.15 * vol);
+      this._playTimbreImpact(timbre, (timbre === 'heavy_iron' ? 0.55 : 0.32) * vol, 0.022, pitchMul);
     }
 
     tableImpact(relSpeed = 1.0, options = {}) {
@@ -203,15 +334,15 @@
 
       const norm = Math.max(0, Math.min(1, (relSpeed - 0.08) / 4.4));
       const curved = Math.pow(norm, 0.75);
-      const intensity = (0.18 + curved * 1.05) * (options.gainMul || 1.0);
-      const pitch = (options.pitchMul || 1.0) * (0.9 + curved * 0.28);
-      this.feltThud(intensity, pitch);
+      const intensity = (0.2 + curved * 1.05) * (options.gainMul || 1.0);
+      const pitch = (options.pitchMul || 1.0) * (0.9 + curved * 0.24);
+      this.feltThud(intensity, pitch, options.timbre || 'normal');
     }
 
     // 屏息稳定期的轻微凝神脉冲
     breathTick(progress = 0) {
       if (this.muted) return;
-      const ctx = this.ensureCtx();
+      const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
       const f = 520 + Math.min(1, Math.max(0, progress)) * 340;
@@ -228,12 +359,60 @@
       osc.stop(now + 0.095);
     }
 
-    // 倒塌瞬间的低沉滑音警报
-    collapseSound() {
+    // 侧风彩蛋音效：柔和带通扫频风声
+    windSound() {
       if (this.muted) return;
-      const ctx = this.ensureCtx();
+      const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
+      const dur = 0.95;
+      const len = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(1.8, now);
+      bp.frequency.setValueAtTime(280, now);
+      bp.frequency.exponentialRampToValueAtTime(920, now + 0.35);
+      bp.frequency.exponentialRampToValueAtTime(340, now + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.11 * this.voiceDuck, now + 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + dur + 0.05);
+    }
+
+    // 分材质倒塌音效
+    collapseSound(timbre = 'normal') {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (timbre === 'ice') {
+        [0, 0.05, 0.11, 0.18, 0.26].forEach((d, idx) => {
+          this.iceClink(0.95 - idx * 0.12, d, 0.9 + idx * 0.12);
+        });
+      } else if (timbre === 'heavy_iron') {
+        this.ironClang(1.25, 0, 0.72);
+        this.ironClang(0.95, 0.09, 0.60);
+      } else if (timbre === 'jelly') {
+        this.jellyBoing(1.15, 0, 0.95);
+        this.jellyBoing(0.85, 0.14, 0.75);
+      }
+
       [
         { f0: 290, f1: 118, d: 0.34, g: 0.095, delay: 0 },
         { f0: 220, f1: 86, d: 0.42, g: 0.085, delay: 0.07 }
@@ -255,7 +434,7 @@
 
     tick() {
       if (this.muted) return;
-      const ctx = this.ensureCtx();
+      const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
@@ -274,7 +453,7 @@
 
     revealChime() {
       if (this.muted) return;
-      const ctx = this.ensureCtx();
+      const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
       [
@@ -297,7 +476,7 @@
 
     victoryChord() {
       if (this.muted) return;
-      const ctx = this.ensureCtx();
+      const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
       const notes = [

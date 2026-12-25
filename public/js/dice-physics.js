@@ -244,8 +244,13 @@
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 
       if (RAPIER.CoefficientCombineRule) {
-        colDesc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
-        colDesc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average);
+        const mapRule = (r) => {
+          if (r === 'min') return RAPIER.CoefficientCombineRule.Min;
+          if (r === 'max') return RAPIER.CoefficientCombineRule.Max;
+          return RAPIER.CoefficientCombineRule.Average;
+        };
+        colDesc.setFrictionCombineRule(mapRule(cfg.frictionCombineRule));
+        colDesc.setRestitutionCombineRule(mapRule(cfg.restitutionCombineRule));
       }
 
       const collider = this.world.createCollider(colDesc, body);
@@ -379,8 +384,13 @@
           .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 
         if (RAPIER.CoefficientCombineRule) {
-          colDesc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
-          colDesc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average);
+          const mapRule = (r) => {
+            if (r === 'min') return RAPIER.CoefficientCombineRule.Min;
+            if (r === 'max') return RAPIER.CoefficientCombineRule.Max;
+            return RAPIER.CoefficientCombineRule.Average;
+          };
+          colDesc.setFrictionCombineRule(mapRule(cfg.frictionCombineRule));
+          colDesc.setRestitutionCombineRule(mapRule(cfg.restitutionCombineRule));
         }
         const collider = this.world.createCollider(colDesc, body);
         body.setLinvel({ x: 0, y: 0, z: 0 }, false);

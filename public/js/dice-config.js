@@ -1,31 +1,35 @@
 (function () {
   /**
    * 骰子模块化配置规范（DiceConfig）
-   * 所有物理参数、质心偏移区间、松手扰动、音效音调与 PBR 材质外观统一抽象至此，
-   * 后续可直接通过 registerDiceConfig() / setNextDiceType() 扩展新玩法骰子。
-   *
+   * 统一管理【经典模式】与【百变危楼】的所有材质物理参数、视觉表现、音效音色与合并规则。
    * 尺寸基准严格继承【大话骰（来一局）】: DIE_SIZE = 0.96, DIE_HALF = 0.48
    */
   const DIE_SIZE = 0.96;
   const DIE_HALF = DIE_SIZE / 2;
 
   const DICE_PRESETS = {
-    // 默认启用：与【大话骰】100% 一致的羊脂骨瓷 / 亚克力清漆普通骰子
+    // 默认：与【大话骰】100% 一致的羊脂骨瓷 / 亚克力清漆普通骰子
     normal: {
       id: 'normal',
       name: '普通骨瓷骰',
+      shortName: '普通骰',
+      icon: '🎲',
       badge: '标准',
+      desc: '标准手感 · 骨瓷均衡',
       mass: 1.0,
-      friction: 0.45,           // 0.35 ~ 0.55 亚克力/骨瓷质感，不粘死也不滑飞
-      restitution: 0.08,        // 0.05 ~ 0.12 低弹性，压低弹跳保留微磕颤动
+      friction: 0.45,
+      frictionCombineRule: 'average',
+      restitution: 0.08,
+      restitutionCombineRule: 'average',
       linearDamping: 0.04,
-      angularDamping: 0.09,     // 0.05 ~ 0.15 让歪掉的骰子顺畅倾倒
-      bevelRadius: 0.165,       // 圆角倒角半径（roundCuboid 外包总边长 = 2 * (ih + r) = 0.96）
-      comOffsetRange: [0.01, 0.02],     // 随机质心偏移占边长比例（1% ~ 2%）
-      releaseTiltDegRange: [0.5, 1.0],  // 松手瞬间随机微倾角扰动（0.5° ~ 1.0°）
-      releaseAngVelRange: 0.06,         // 松手瞬间随机角速度微扰 (rad/s)
+      angularDamping: 0.09,
+      bevelRadius: 0.165,
+      comOffsetRange: [0.01, 0.02],
+      releaseTiltDegRange: [0.5, 1.0],
+      releaseAngVelRange: 0.06,
       audioPitch: 1.0,
       audioGain: 1.0,
+      audioTimbre: 'normal',
       appearance: {
         bodyColor: 0xf8f6f2,
         faceTint: '#ffffff',
@@ -36,6 +40,8 @@
         ior: 1.56,
         sheenColor: 0xffffff,
         sheenStrength: 0.18,
+        emissive: 0x000000,
+        emissiveIntensity: 0.0,
         envMapIntensity: 1.25,
         opacity: 1.0,
         transparent: false,
@@ -44,48 +50,19 @@
       }
     },
 
-    // 预留：重铁骰（高密度、低重心冲击感强，压到底层易放大偏移）
-    heavy_iron: {
-      id: 'heavy_iron',
-      name: '重铁骰',
-      badge: '预留',
-      mass: 2.8,
-      friction: 0.50,
-      restitution: 0.05,
-      linearDamping: 0.05,
-      angularDamping: 0.07,
-      bevelRadius: 0.155,
-      comOffsetRange: [0.01, 0.018],
-      releaseTiltDegRange: [0.4, 0.9],
-      releaseAngVelRange: 0.04,
-      audioPitch: 0.62,
-      audioGain: 1.25,
-      appearance: {
-        bodyColor: 0x4b5563,
-        faceTint: '#cbd5e1',
-        roughness: 0.30,
-        metalness: 0.85,
-        clearcoat: 0.35,
-        clearcoatRoughness: 0.18,
-        ior: 1.5,
-        sheenColor: 0x94a3b8,
-        sheenStrength: 0.05,
-        envMapIntensity: 1.45,
-        opacity: 1.0,
-        transparent: false,
-        onePipColor: 0xe6be68,
-        pipColor: 0x0f172a
-      }
-    },
-
-    // 预留：冰块骰（超低摩擦，极易沿圆角侧滑）
+    // 冰块骰：冰蓝半透明，极低摩擦力（易滑动）
     ice: {
       id: 'ice',
       name: '冰块骰',
-      badge: '预留',
-      mass: 0.78,
-      friction: 0.10,
+      shortName: '冰块骰',
+      icon: '🧊',
+      badge: '滑',
+      desc: '冰蓝半透 · 极低摩擦易打滑',
+      mass: 0.85,
+      friction: 0.06,
+      frictionCombineRule: 'min',
       restitution: 0.06,
+      restitutionCombineRule: 'average',
       linearDamping: 0.02,
       angularDamping: 0.05,
       bevelRadius: 0.175,
@@ -93,33 +70,167 @@
       releaseTiltDegRange: [0.5, 1.0],
       releaseAngVelRange: 0.07,
       audioPitch: 1.38,
-      audioGain: 0.92,
+      audioGain: 0.95,
+      audioTimbre: 'ice',
       appearance: {
-        bodyColor: 0xbfe7ff,
+        bodyColor: 0x8fd8ff,
         faceTint: '#e0f4ff',
-        roughness: 0.07,
+        roughness: 0.05,
         metalness: 0.0,
         clearcoat: 1.0,
         clearcoatRoughness: 0.02,
         ior: 1.31,
         sheenColor: 0xe0f2fe,
-        sheenStrength: 0.2,
-        envMapIntensity: 1.4,
-        opacity: 0.78,
+        sheenStrength: 0.24,
+        emissive: 0x164e63,
+        emissiveIntensity: 0.14,
+        envMapIntensity: 1.48,
+        opacity: 0.72,
         transparent: true,
         onePipColor: 0xef4444,
         pipColor: 0x0c4a6e
       }
     },
 
-    // 预留：橡胶骰（高弹性 + 高摩擦）
+    // 重铁骰：暗黑金属，重量为普通骰 3 倍（极易压斜塔身）
+    heavy_iron: {
+      id: 'heavy_iron',
+      name: '重铁骰',
+      shortName: '重铁骰',
+      icon: '⚙️',
+      badge: '重',
+      desc: '暗黑金属 · 3倍重量压斜塔身',
+      mass: 3.0,
+      friction: 0.48,
+      frictionCombineRule: 'average',
+      restitution: 0.04,
+      restitutionCombineRule: 'min',
+      linearDamping: 0.05,
+      angularDamping: 0.06,
+      bevelRadius: 0.155,
+      comOffsetRange: [0.01, 0.02],
+      releaseTiltDegRange: [0.45, 0.95],
+      releaseAngVelRange: 0.04,
+      audioPitch: 0.62,
+      audioGain: 1.28,
+      audioTimbre: 'heavy_iron',
+      appearance: {
+        bodyColor: 0x2f3640,
+        faceTint: '#94a3b8',
+        roughness: 0.24,
+        metalness: 0.90,
+        clearcoat: 0.30,
+        clearcoatRoughness: 0.16,
+        ior: 1.5,
+        sheenColor: 0x94a3b8,
+        sheenStrength: 0.06,
+        emissive: 0x0f172a,
+        emissiveIntensity: 0.08,
+        envMapIntensity: 1.55,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xf0c875,
+        pipColor: 0x0b1120
+      }
+    },
+
+    // 果冻骰：亮色半透明，高弹性（落地回弹震动塔身）
+    jelly: {
+      id: 'jelly',
+      name: '果冻骰',
+      shortName: '果冻骰',
+      icon: '🍮',
+      badge: '弹',
+      desc: '亮色半透 · 高弹性回弹震塔',
+      mass: 0.88,
+      friction: 0.42,
+      frictionCombineRule: 'average',
+      restitution: 0.72,
+      restitutionCombineRule: 'max',
+      linearDamping: 0.03,
+      angularDamping: 0.08,
+      bevelRadius: 0.172,
+      comOffsetRange: [0.01, 0.02],
+      releaseTiltDegRange: [0.5, 1.0],
+      releaseAngVelRange: 0.08,
+      audioPitch: 1.0,
+      audioGain: 1.0,
+      audioTimbre: 'jelly',
+      appearance: {
+        bodyColor: 0xff5c8a,
+        faceTint: '#ffe0ea',
+        roughness: 0.10,
+        metalness: 0.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        ior: 1.42,
+        sheenColor: 0xffb3c8,
+        sheenStrength: 0.25,
+        emissive: 0x6b1030,
+        emissiveIntensity: 0.18,
+        envMapIntensity: 1.32,
+        opacity: 0.76,
+        transparent: true,
+        onePipColor: 0xfff8f0,
+        pipColor: 0xfff1f5
+      }
+    },
+
+    // 胶水骰：流光金色，超高摩擦力（可稳固救场）
+    glue: {
+      id: 'glue',
+      name: '胶水骰',
+      shortName: '胶水骰',
+      icon: '✨',
+      badge: '稳',
+      desc: '流光金色 · 超高摩擦稳固救场',
+      mass: 1.05,
+      friction: 1.65,
+      frictionCombineRule: 'max',
+      restitution: 0.02,
+      restitutionCombineRule: 'min',
+      linearDamping: 0.09,
+      angularDamping: 0.18,
+      bevelRadius: 0.160,
+      comOffsetRange: [0.008, 0.014],
+      releaseTiltDegRange: [0.35, 0.7],
+      releaseAngVelRange: 0.03,
+      audioPitch: 0.84,
+      audioGain: 0.90,
+      audioTimbre: 'glue',
+      appearance: {
+        bodyColor: 0xf0c869,
+        faceTint: '#fff2cc',
+        roughness: 0.16,
+        metalness: 0.48,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        ior: 1.54,
+        sheenColor: 0xffe9a8,
+        sheenStrength: 0.26,
+        emissive: 0x7c4a08,
+        emissiveIntensity: 0.24,
+        envMapIntensity: 1.5,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xc81d15,
+        pipColor: 0x3b2408
+      }
+    },
+
+    // 兼容保留：橡胶骰
     rubber: {
       id: 'rubber',
       name: '橡胶骰',
+      shortName: '橡胶骰',
+      icon: '🟠',
       badge: '预留',
+      desc: '高弹性 · 高摩擦',
       mass: 0.92,
       friction: 0.85,
+      frictionCombineRule: 'average',
       restitution: 0.56,
+      restitutionCombineRule: 'average',
       linearDamping: 0.06,
       angularDamping: 0.12,
       bevelRadius: 0.165,
@@ -128,6 +239,7 @@
       releaseAngVelRange: 0.08,
       audioPitch: 0.55,
       audioGain: 0.75,
+      audioTimbre: 'jelly',
       appearance: {
         bodyColor: 0xd9431a,
         faceTint: '#ffd8cc',
@@ -138,6 +250,8 @@
         ior: 1.48,
         sheenColor: 0xffb4a2,
         sheenStrength: 0.12,
+        emissive: 0x000000,
+        emissiveIntensity: 0.0,
         envMapIntensity: 0.45,
         opacity: 1.0,
         transparent: false,
@@ -146,22 +260,28 @@
       }
     },
 
-    // 预留：偏心骰（显著质心偏移，落地后极易自发翻倒）
+    // 兼容保留：偏心骰
     eccentric: {
       id: 'eccentric',
       name: '偏心骰',
+      shortName: '偏心骰',
+      icon: '⚖️',
       badge: '预留',
+      desc: '显著质心偏移',
       mass: 1.15,
       friction: 0.44,
+      frictionCombineRule: 'average',
       restitution: 0.09,
+      restitutionCombineRule: 'average',
       linearDamping: 0.04,
       angularDamping: 0.08,
       bevelRadius: 0.168,
-      comOffsetRange: [0.08, 0.14],     // 显著偏移 8% ~ 14%
+      comOffsetRange: [0.08, 0.14],
       releaseTiltDegRange: [0.7, 1.4],
       releaseAngVelRange: 0.09,
       audioPitch: 1.08,
       audioGain: 1.05,
+      audioTimbre: 'normal',
       appearance: {
         bodyColor: 0xf4e3be,
         faceTint: '#fff5dd',
@@ -172,6 +292,8 @@
         ior: 1.56,
         sheenColor: 0xf2dca6,
         sheenStrength: 0.24,
+        emissive: 0x000000,
+        emissiveIntensity: 0.0,
         envMapIntensity: 1.3,
         opacity: 1.0,
         transparent: false,
@@ -180,6 +302,25 @@
       }
     }
   };
+
+  // 【百变危楼】权重：普通骰 70%，四种特殊材质各 7.5%
+  const WILD_WEIGHTS = [
+    { id: 'normal', weight: 0.70 },
+    { id: 'ice', weight: 0.075 },
+    { id: 'heavy_iron', weight: 0.075 },
+    { id: 'jelly', weight: 0.075 },
+    { id: 'glue', weight: 0.075 }
+  ];
+
+  function pickWildDiceType() {
+    const r = Math.random();
+    let acc = 0;
+    for (let i = 0; i < WILD_WEIGHTS.length; i++) {
+      acc += WILD_WEIGHTS[i].weight;
+      if (r < acc) return WILD_WEIGHTS[i].id;
+    }
+    return 'normal';
+  }
 
   let activeNextType = 'normal';
 
@@ -228,6 +369,8 @@
     DIE_SIZE,
     DIE_HALF,
     presets: DICE_PRESETS,
+    wildWeights: WILD_WEIGHTS,
+    pickWildDiceType,
     getDiceConfig,
     registerDiceConfig,
     setNextDiceType,

@@ -662,6 +662,8 @@
       this.targetOrbitDist = 6.2;
       this.camLookY = 0.9;
       this.targetCamLookY = 0.9;
+      this.isOverviewMode = false;
+      this._savedGameCamera = null;
 
       // 悬空瞄准与手抖状态
       this.aimX = 0;
@@ -746,7 +748,7 @@
       key.castShadow = true;
       key.shadow.mapSize.set(2048, 2048);
       key.shadow.camera.near = 1.5;
-      key.shadow.camera.far = 42;
+      key.shadow.camera.far = 56;
       const sc = 6.2;
       key.shadow.camera.left = -sc;
       key.shadow.camera.right = sc;
@@ -934,6 +936,8 @@
           clearcoatRoughness: ap.clearcoatRoughness != null ? ap.clearcoatRoughness : 0.03,
           ior: ap.ior != null ? ap.ior : 1.56,
           sheen: new THREE.Color(ap.sheenColor != null ? ap.sheenColor : 0xffffff).multiplyScalar(ap.sheenStrength != null ? ap.sheenStrength : 0.18),
+          emissive: new THREE.Color(ap.emissive != null ? ap.emissive : 0x000000).convertSRGBToLinear(),
+          emissiveIntensity: ap.emissiveIntensity != null ? ap.emissiveIntensity : 0.0,
           envMapIntensity: ap.envMapIntensity != null ? ap.envMapIntensity : 1.25,
           transparent: !!ap.transparent,
           opacity: ap.opacity != null ? ap.opacity : 1.0
@@ -1319,19 +1323,60 @@
     }
 
     zoomByDelta(delta) {
-      this.targetOrbitDist = clamp(this.targetOrbitDist + delta * 0.0045, 4.4, 12.8);
+      const maxDist = this.isOverviewMode ? 24.0 : 12.8;
+      this.targetOrbitDist = clamp(this.targetOrbitDist + delta * 0.0045, 4.4, maxDist);
     }
 
     rotateCameraBy90() {
       this.targetOrbitYaw += Math.PI / 2;
     }
 
+    setOverviewMode(enabled, towerTopY = 0) {
+      const next = !!enabled;
+      const effH = Math.max(DIE_SIZE, towerTopY || 0);
+      if (next) {
+        if (!this.isOverviewMode) {
+          this._savedGameCamera = {
+            targetOrbitYaw: this.targetOrbitYaw,
+            targetOrbitPitch: this.targetOrbitPitch,
+            targetOrbitDist: this.targetOrbitDist,
+            targetCamLookY: this.targetCamLookY
+          };
+        }
+        this.isOverviewMode = true;
+        this.targetCamLookY = Math.max(0.55, effH * 0.5);
+        this.targetOrbitDist = clamp(Math.max(8.8, effH * 2.15 + 4.8), 8.8, 22.0);
+        this.targetOrbitPitch = clamp(this.targetOrbitPitch, 0.22, 0.48);
+      } else {
+        this.isOverviewMode = false;
+        if (this._savedGameCamera) {
+          this.targetOrbitYaw = this._savedGameCamera.targetOrbitYaw;
+          this.targetOrbitPitch = this._savedGameCamera.targetOrbitPitch;
+          this.targetOrbitDist = this._savedGameCamera.targetOrbitDist;
+          this.targetCamLookY = this._savedGameCamera.targetCamLookY;
+          this._savedGameCamera = null;
+        }
+      }
+    }
+
     setTowerFocusHeight(towerTopY) {
-      this.targetCamLookY = Math.max(0.85, towerTopY * 0.78 + 0.65);
+      const normalLookY = Math.max(0.85, towerTopY * 0.78 + 0.65);
+      const normalDist = clamp(6.0 + Math.max(0, towerTopY - 2.6) * 0.34, 6.0, 11.4);
+      if (this.isOverviewMode) {
+        const effH = Math.max(DIE_SIZE, towerTopY || 0);
+        this.targetCamLookY = Math.max(0.55, effH * 0.5);
+        if (this._savedGameCamera) {
+          this._savedGameCamera.targetCamLookY = normalLookY;
+          if (this._savedGameCamera.targetOrbitDist < normalDist) {
+            this._savedGameCamera.targetOrbitDist = normalDist;
+          }
+        }
+        return;
+      }
+      this.targetCamLookY = normalLookY;
       // 塔身增高时相机微幅拉远，确保塔顶和底部均有呼吸空间
-      const idealDist = clamp(6.0 + Math.max(0, towerTopY - 2.6) * 0.34, 6.0, 11.4);
-      if (this.targetOrbitDist < idealDist) {
-        this.targetOrbitDist = idealDist;
+      if (this.targetOrbitDist < normalDist) {
+        this.targetOrbitDist = normalDist;
       }
     }
 
@@ -1462,7 +1507,7 @@
       const focusY = Math.max(0, this.camLookY - 0.85);
       this.keyLightTarget.position.set(0, focusY, 0);
       this.keyLight.position.set(-9.2, 7.2 + focusY, 3.8);
-      const desiredSc = clamp(6.2 + focusY * 0.85, 6.2, 14.0);
+      const desiredSc = clamp(6.2 + focusY * 0.85, 6.2, this.isOverviewMode ? 16.0 : 14.0);
       if (Math.abs(this.keyLight.shadow.camera.right - desiredSc) > 0.15) {
         this.keyLight.shadow.camera.left = -desiredSc;
         this.keyLight.shadow.camera.right = desiredSc;

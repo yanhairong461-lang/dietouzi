@@ -161,6 +161,7 @@ function getRoomPublicInfo(room) {
   return {
     code: room.code,
     gameId: 'dicestack',
+    gameMode: room.gameMode || 'classic',
     hostToken: room.hostToken,
     status: room.status,
     bestLayers: room.bestLayers || 0,
@@ -245,18 +246,41 @@ function computeTowerTopCenter(snapshot) {
   return { x: 0, z: 0 };
 }
 
-function createHoverSpec(match) {
+// 【百变危楼】权重：普通骰 70%，冰块/重铁/果冻/胶水各 7.5%
+function pickWildDiceConfigId() {
+  const r = Math.random();
+  if (r < 0.70) return 'normal';
+  if (r < 0.775) return 'ice';
+  if (r < 0.85) return 'heavy_iron';
+  if (r < 0.925) return 'jelly';
+  return 'glue';
+}
+
+function createHoverSpec(match, gameMode = 'classic') {
   const level = match.stackedValues.length + 1;
   const center = computeTowerTopCenter(match.towerSnapshot);
   const offR = level === 1 ? 0 : Math.min(0.16, 0.05 + (level - 2) * 0.014);
   const offA = Math.random() * Math.PI * 2;
   const startX = Math.max(-2.4, Math.min(2.4, center.x + Math.cos(offA) * offR));
   const startZ = Math.max(-2.4, Math.min(2.4, center.z + Math.sin(offA) * offR));
+
+  let configId = 'normal';
+  if (gameMode === 'wild') {
+    if (match.forceNextConfigId) {
+      configId = match.forceNextConfigId;
+      match.forceNextConfigId = '';
+    } else {
+      configId = pickWildDiceConfigId();
+    }
+  } else {
+    match.forceNextConfigId = '';
+  }
+
   return {
     id: match.nextDieId++,
     face: 1 + Math.floor(Math.random() * 6),
     yaw: Math.random() * Math.PI * 2,
-    configId: 'normal',
+    configId,
     level,
     startX: Number(startX.toFixed(4)),
     startZ: Number(startZ.toFixed(4))
@@ -269,6 +293,7 @@ function getMatchPublicPayload(room) {
   const activeSeat = getSeat(room, m.activeToken);
   return {
     roundId: m.roundId,
+    gameMode: room.gameMode || 'classic',
     turnSeq: m.turnSeq,
     turnOrder: m.turnOrder.slice(),
     turnIndex: m.turnIndex,
@@ -279,6 +304,7 @@ function getMatchPublicPayload(room) {
     towerSnapshot: m.towerSnapshot,
     stackedValues: m.stackedValues.slice(),
     hoverSpec: m.hoverSpec,
+    windEvent: m.pendingWindEvent || null,
     turnDeadline: m.turnDeadline,
     turnTimeMs: TURN_TIME_MS,
     serverNow: Date.now(),
@@ -369,7 +395,8 @@ function skipCurrentTurn(room, skippedToken, reasonText) {
   m.activeToken = m.turnOrder[nextIdx];
   m.turnSeq += 1;
   m.turnPhase = 'aiming';
-  m.hoverSpec = createHoverSpec(m);
+  m.pendingWindEvent = null;
+  m.hoverSpec = createHoverSpec(m, room.gameMode || 'classic');
   m.turnDeadline = Date.now() + TURN_TIME_MS;
   room.lastActivity = Date.now();
 
@@ -408,10 +435,12 @@ function startNewMatch(room, isRematch = false) {
     towerSnapshot: [],
     stackedValues: [],
     hoverSpec: null,
+    forceNextConfigId: '',
+    pendingWindEvent: null,
     turnDeadline: Date.now() + TURN_TIME_MS,
     lastResult: null
   };
-  room.match.hoverSpec = createHoverSpec(room.match);
+  room.match.hoverSpec = createHoverSpec(room.match, room.gameMode || 'classic');
 
   const starter = getSeat(room, room.match.activeToken);
   pushChat(room, {
@@ -521,6 +550,7 @@ io.on('connection', (socket) => {
     const room = {
       code,
       gameId: 'dicestack',
+      gameMode: payload.gameMode === 'wild' ? 'wild' : 'classic',
       hostToken: user.token,
       status: 'waiting',
       bestLayers: 0,
@@ -649,6 +679,29 @@ io.on('connection', (socket) => {
     startNewMatch(room, true);
   });
 
+  socket.on('set_game_mode', (payload = {}) => {
+    const user = socketToUser.get(socket.id);
+    if (!user) return;
+    const code = tokenToRoom.get(user.token);
+    const room = code ? rooms.get(code) : null;
+    if (!room) return;
+    if (room.hostToken !== user.token) {
+      socket.emit('error_msg', { message: '只有房主可以切换游戏模式' });
+      return;
+    }
+    const nextMode = payload.mode === 'wild' ? 'wild' : 'classic';
+    room.gameMode = nextMode;
+    room.lastActivity = Date.now();
+    const label = nextMode === 'wild' ? '百变危楼' : '经典模式';
+    pushChat(room, { text: `🔀 房主已切换为「${label}」`, system: true });
+    io.to(room.code).emit('game_mode_changed', { gameMode: nextMode });
+    if (room.status === 'playing' || room.status === 'finished') {
+      startNewMatch(room, true);
+    } else {
+      broadcastRoomUpdate(room);
+    }
+  });
+
   /* ====== 当前操作端权威（Active-Player Authority）同步通道 ====== */
   socket.on('aim_sync', (payload = {}) => {
     const user = socketToUser.get(socket.id);
@@ -694,7 +747,7 @@ io.on('connection', (socket) => {
     if (!room || !room.match) return;
     const m = room.match;
     if (m.activeToken !== user.token || m.turnSeq !== payload.turnSeq) return;
-    if (m.turnPhase !== 'simulating' && m.turnPhase !== 'collapsed') return;
+    if (m.turnPhase !== 'aiming' && m.turnPhase !== 'simulating' && m.turnPhase !== 'collapsed') return;
 
     socket.to(room.code).emit('physics_snapshot', {
       turnSeq: m.turnSeq,
@@ -717,6 +770,7 @@ io.on('connection', (socket) => {
       relSpeed: Number(payload.relSpeed) || 0,
       pitchMul: Number(payload.pitchMul) || 1,
       gainMul: Number(payload.gainMul) || 1,
+      timbre: sanitizeText(payload.timbre || 'normal', 20),
       pairKey: sanitizeText(payload.pairKey, 32)
     });
   });
@@ -743,11 +797,26 @@ io.on('connection', (socket) => {
     const nextIdx = findNextOnlineTurnIndex(room, m.turnIndex, '');
     if (nextIdx === -1) return;
 
+    // 【百变危楼】点数 1/6 彩蛋：1点触发下回合轻微侧风，6点下回合强制重铁骰
+    m.pendingWindEvent = null;
+    if ((room.gameMode || 'classic') === 'wild') {
+      if (faceVal === 1) {
+        const ang = Math.random() * Math.PI * 2;
+        m.pendingWindEvent = {
+          dir: { x: Number(Math.cos(ang).toFixed(3)), y: 0, z: Number(Math.sin(ang).toFixed(3)) },
+          strength: 0.72,
+          durationMs: 1100
+        };
+      } else if (faceVal === 6) {
+        m.forceNextConfigId = 'heavy_iron';
+      }
+    }
+
     m.turnIndex = nextIdx;
     m.activeToken = m.turnOrder[nextIdx];
     m.turnSeq += 1;
     m.turnPhase = 'aiming';
-    m.hoverSpec = createHoverSpec(m);
+    m.hoverSpec = createHoverSpec(m, room.gameMode || 'classic');
     m.turnDeadline = Date.now() + TURN_TIME_MS;
     room.lastActivity = Date.now();
 
@@ -755,6 +824,7 @@ io.on('connection', (socket) => {
     out.passedByToken = user.token;
     out.passedByName = prevSeat ? prevSeat.name : '玩家';
     out.lastTopFaceValue = faceVal;
+    m.pendingWindEvent = null;
 
     io.to(room.code).emit('turn_passed', out);
     scheduleTurnTimers(room);

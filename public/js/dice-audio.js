@@ -14,16 +14,16 @@
       this.pairCooldowns = new Map();
       this.voiceDuck = 1.0;
       this.voiceFiles = {
-        start: 'audio/voice/start.mp3',
-        nice: 'audio/voice/nice.mp3',
-        great: 'audio/voice/great.mp3',
-        smooth: 'audio/voice/smooth.mp3',
-        awesome: 'audio/voice/awesome.mp3',
-        amazing: 'audio/voice/amazing.mp3',
-        legend: 'audio/voice/legend.mp3',
-        so_close: 'audio/voice/so_close.mp3',
-        new_record: 'audio/voice/new_record.mp3',
-        game_over: 'audio/voice/game_over.mp3'
+        start: 'audio/voice/start.mp3?v=3',
+        nice: 'audio/voice/nice.mp3?v=3',
+        great: 'audio/voice/great.mp3?v=3',
+        smooth: 'audio/voice/smooth.mp3?v=3',
+        awesome: 'audio/voice/awesome.mp3?v=3',
+        amazing: 'audio/voice/amazing.mp3?v=3',
+        legend: 'audio/voice/legend.mp3?v=3',
+        so_close: 'audio/voice/so_close.mp3?v=3',
+        new_record: 'audio/voice/new_record.mp3?v=3',
+        game_over: 'audio/voice/game_over.mp3?v=3'
       };
       this.voiceRawBuffers = new Map();
       this.voiceDecoded = new Map();
@@ -181,15 +181,15 @@
     _resolveVoiceKey(text) {
       const s = String(text || '').toLowerCase();
       if (this.voiceFiles[s]) return s;
-      if (s.includes('ready') || s.includes('start') || s.includes('stack')) return 'start';
-      if (s.includes('game over') || s.includes('good try')) return 'game_over';
-      if (s.includes('record') || s.includes('fantastic')) return 'new_record';
-      if (s.includes('close')) return 'so_close';
-      if (s.includes('legend')) return 'legend';
-      if (s.includes('amazing') || s.includes('unbelievable')) return 'amazing';
-      if (s.includes('awesome') || s.includes('defused') || s.includes('double')) return 'awesome';
-      if (s.includes('smooth') || s.includes('stable')) return 'smooth';
-      if (s.includes('great')) return 'great';
+      if (s.includes('ready') || s.includes('start') || s.includes('stack') || s.includes('开始')) return 'start';
+      if (s.includes('game over') || s.includes('good try') || s.includes('再来')) return 'game_over';
+      if (s.includes('record') || s.includes('fantastic') || s.includes('破纪录')) return 'new_record';
+      if (s.includes('close') || s.includes('还好') || s.includes('吓死')) return 'so_close';
+      if (s.includes('legend') || s.includes('大神')) return 'legend';
+      if (s.includes('amazing') || s.includes('unbelievable') || s.includes('越来越高')) return 'amazing';
+      if (s.includes('awesome') || s.includes('defused') || s.includes('double') || s.includes('超棒')) return 'awesome';
+      if (s.includes('smooth') || s.includes('stable') || s.includes('太稳')) return 'smooth';
+      if (s.includes('great') || s.includes('厉害')) return 'great';
       return 'nice';
     }
 

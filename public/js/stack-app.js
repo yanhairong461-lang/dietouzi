@@ -377,8 +377,8 @@
         scene3d.flashBestLine();
         if (pos) scene3d.spawnRecordRing(pos);
       }
-      spawnPraiseFloat('NEW RECORD!', 'record');
-      window.DiceAudio.speakPraise('New record! Fantastic!', { tier: 'record', rate: 1.08 });
+      spawnPraiseFloat('破纪录啦!', 'record');
+      window.DiceAudio.speakPraise('new_record', { tier: 'record' });
       return;
     }
 
@@ -386,27 +386,33 @@
       scene3d.spawnRecordSparkles(pos);
     }
 
-    // 里程碑（5 层 Awesome / 10 层 Amazing / 15 层及以上 Legend）
+    // 里程碑（5 层超棒的 / 10 层越来越高 / 15 层及以上叠塔大神）
     if (layers >= 5 && layers % 5 === 0) {
-      const word = layers === 5 ? 'Awesome!' : (layers === 10 ? 'Amazing!' : 'Legend!');
-      spawnPraiseFloat(word.toUpperCase(), 'milestone');
-      window.DiceAudio.speakPraise(word, { tier: 'milestone', rate: 1.1 });
+      const item = layers === 5
+        ? { key: 'awesome', label: '超棒的!' }
+        : (layers === 10 ? { key: 'amazing', label: '越来越高!' } : { key: 'legend', label: '叠塔大神!' });
+      spawnPraiseFloat(item.label, 'milestone');
+      window.DiceAudio.speakPraise(item.key, { tier: 'milestone' });
       return;
     }
 
     // 惊险救回（本回合塔身剧烈晃动 >= 16° 但最终没倒）
     if (opts.peakTilt >= 16) {
-      spawnPraiseFloat('SO CLOSE!', 'close');
-      window.DiceAudio.speakPraise('So close!', { tier: 'close', rate: 1.12 });
+      spawnPraiseFloat('还好没倒!', 'close');
+      window.DiceAudio.speakPraise('so_close', { tier: 'close' });
       return;
     }
 
     // 精准对齐或连续稳叠节奏播报（隔颗/精准触发，不啰嗦）
     if (layers >= 2 && (opts.aligned || layers % 2 === 1)) {
-      const pool = ['Nice!', 'Great!', 'Smooth!'];
-      const word = pool[Math.floor(Math.random() * pool.length)];
-      spawnPraiseFloat(word.toUpperCase(), 'normal');
-      window.DiceAudio.speakPraise(word, { tier: 'normal', rate: 1.12 });
+      const pool = [
+        { key: 'nice', label: '好稳哦!' },
+        { key: 'great', label: '太厉害啦!' },
+        { key: 'smooth', label: '手太稳了!' }
+      ];
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      spawnPraiseFloat(pick.label, 'normal');
+      window.DiceAudio.speakPraise(pick.key, { tier: 'normal' });
       return;
     }
 

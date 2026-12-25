@@ -688,12 +688,15 @@
       this.remoteRenderMode = false;
       this._materialCache = new Map();
 
+      this.isMobile = /Mobi|Android|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent || '');
       this.renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: false,
-        powerPreference: 'high-performance'
+        powerPreference: this.isMobile ? 'default' : 'high-performance'
       });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      // 移动端限制像素比在 1.75 以内（桌面端上限 2），防止手机 3 倍屏过度渲染发烫
+      const maxDpr = this.isMobile ? 1.75 : 2;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       this.renderer.outputEncoding = THREE.sRGBEncoding;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.02;
@@ -750,7 +753,8 @@
       const key = new THREE.DirectionalLight(0xfffdf9, 2.45);
       key.position.set(-9.2, 7.2, 3.8);
       key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048);
+      const shadowRes = this.isMobile ? 1024 : 2048;
+      key.shadow.mapSize.set(shadowRes, shadowRes);
       key.shadow.camera.near = 1.5;
       key.shadow.camera.far = 56;
       const sc = 6.2;
@@ -760,8 +764,8 @@
       key.shadow.camera.bottom = -sc;
       key.shadow.bias = -0.0004;
       key.shadow.normalBias = 0.025;
-      key.shadow.radius = 4;
-      key.shadow.blurSamples = 16;
+      key.shadow.radius = this.isMobile ? 3 : 4;
+      key.shadow.blurSamples = this.isMobile ? 8 : 16;
       this.keyLight = key;
       this.keyLightTarget = key.target;
       this.scene.add(key);
@@ -1519,8 +1523,11 @@
     addDynamicDieMesh(physicsEntry) {
       const THREE = window.THREE;
       const mesh = this.createDieMesh(physicsEntry.config);
+      if (!this.dieShadowGeo) {
+        this.dieShadowGeo = new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48);
+      }
       const shadow = new THREE.Mesh(
-        new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48),
+        this.dieShadowGeo,
         new THREE.MeshBasicMaterial({
           map: this.dieShadowTex,
           transparent: true,
@@ -1543,20 +1550,39 @@
       return node;
     }
 
+    _disposeClonedDieMaterials(mesh) {
+      if (!mesh || !mesh.userData) return;
+      const ud = mesh.userData;
+      const list = ud.glowMats || ud.lavaMats || ud.glassMats;
+      if (Array.isArray(list)) {
+        for (let i = 0; i < list.length; i++) {
+          if (list[i] && typeof list[i].dispose === 'function') list[i].dispose();
+        }
+      }
+      if (ud.bombLedMat && typeof ud.bombLedMat.dispose === 'function') ud.bombLedMat.dispose();
+      if (ud.motorArcMat && typeof ud.motorArcMat.dispose === 'function') ud.motorArcMat.dispose();
+    }
+
     clearDynamicDice() {
       for (let i = 0; i < this.dynamicMeshes.length; i++) {
-        this.diceRoot.remove(this.dynamicMeshes[i].mesh);
-        this.diceRoot.remove(this.dynamicMeshes[i].shadow);
+        const node = this.dynamicMeshes[i];
+        this.diceRoot.remove(node.mesh);
+        this.diceRoot.remove(node.shadow);
+        this._disposeClonedDieMaterials(node.mesh);
+        if (node.shadow && node.shadow.material && typeof node.shadow.material.dispose === 'function') {
+          node.shadow.material.dispose();
+        }
       }
       this.dynamicMeshes = [];
       if (this.hoverMesh) {
         this.scene.remove(this.hoverMesh);
+        this._disposeClonedDieMaterials(this.hoverMesh);
         this.hoverMesh = null;
       }
       this.hoverVisible = false;
       this.aimGroup.visible = false;
       this.targetCamLookY = 0.85;
-      this.targetOrbitDist = 6.2;
+      this.targetOrbitDist = this.isMobile ? 7.9 : 6.8;
     }
 
     // 相对当前相机水平朝向拖动瞄准点（左右滑动=相机左右，上下滑动=相机水平前后，旋转 90° 后自动适配）

@@ -135,9 +135,11 @@
     return ok;
   }
 
-  function setProgress(pct) {
+  function setProgress(pct, statusText) {
     const fill = $('splash-progress-fill');
     if (fill) fill.style.width = `${Math.min(100, Math.max(8, pct))}%`;
+    const st = $('splash-status-text');
+    if (st && statusText) st.textContent = statusText;
   }
 
   function showError(msg) {
@@ -520,6 +522,7 @@
   let physics = null;
   let voiceCtrl = null;
   let lastFrameTs = performance.now();
+  let rafId = null;
 
   function syncAppHeight() {
     const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
@@ -2406,21 +2409,20 @@
 
   /* ====== 主循环（单机/权威端物理演算，观战端插值纯渲染） ====== */
   function frameLoop(ts) {
+    rafId = null;
+    if (state.isPausedBackground || document.hidden) {
+      return;
+    }
     const rawDt = Math.max(0.001, (ts - lastFrameTs) / 1000);
     const dt = Math.min(rawDt, 0.05);
     lastFrameTs = ts;
-
-    if (state.isPausedBackground || document.hidden) {
-      requestAnimationFrame(frameLoop);
-      return;
-    }
 
     updateTurnTimerUI();
 
     if (state.devilModalOpen) {
       scene3d.update(dt);
       updateTowerOverlayTags();
-      requestAnimationFrame(frameLoop);
+      rafId = requestAnimationFrame(frameLoop);
       return;
     }
 
@@ -2554,7 +2556,7 @@
     updateLightningEvent(dt);
     scene3d.update(dt);
     updateTowerOverlayTags();
-    requestAnimationFrame(frameLoop);
+    rafId = requestAnimationFrame(frameLoop);
   }
 
   /* ====== Socket.IO 多人联机模块（复用【大话骰】协议） ====== */
@@ -3606,7 +3608,7 @@
 
       scene3d = new window.StackScene3D(
         $('stack-stage-3d'),
-        (p) => setProgress(35 + p * 0.65),
+        (p) => setProgress(35 + p * 0.65, p < 60 ? '物理引擎就绪...' : '正在渲染绒布圆桌...'),
         (err) => showError(err.message)
       );
 
@@ -3635,21 +3637,31 @@
       bindInputs();
       prepareSoloAim();
       syncLeaderboardOnBoot();
-      setProgress(100);
+      setProgress(100, '准备就绪，祝你好运');
 
       // 若 URL 带有 ?room=XXXX，自动连接 Socket.IO 并进房
       if (state.roomCodeFromUrl && typeof window.io === 'function') {
         ensureSocket();
       }
 
-      setTimeout(() => {
+      // 完成首帧渲染后以 300ms 柔和淡出并从 DOM 移除开屏页，彻底不挡点击
+      requestAnimationFrame(() => {
         const splash = $('splash-screen');
-        if (splash) splash.classList.add('is-done');
-      }, 220);
+        if (splash) {
+          splash.classList.add('is-done');
+          setTimeout(() => {
+            if (splash.parentNode) splash.parentNode.removeChild(splash);
+          }, 320);
+        }
+      });
 
       lastFrameTs = performance.now();
       const onAppBg = () => {
         state.isPausedBackground = true;
+        if (rafId != null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
         if (window.DiceAudio) window.DiceAudio.enterBackground();
       };
       const onAppFg = () => {
@@ -3657,6 +3669,7 @@
         state.isPausedBackground = false;
         lastFrameTs = performance.now();
         if (window.DiceAudio) window.DiceAudio.enterForeground();
+        if (rafId == null) rafId = requestAnimationFrame(frameLoop);
       };
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) onAppBg();
@@ -3669,12 +3682,12 @@
       window.addEventListener('pageshow', onAppFg);
       window.addEventListener('focus', onAppFg);
       const onTouchWake = () => {
-        if (!document.hidden && state.isPausedBackground) onAppFg();
+        if (!document.hidden && (state.isPausedBackground || rafId == null)) onAppFg();
       };
       window.addEventListener('touchstart', onTouchWake, { passive: true, capture: true });
       window.addEventListener('pointerdown', onTouchWake, { passive: true, capture: true });
 
-      requestAnimationFrame(frameLoop);
+      rafId = requestAnimationFrame(frameLoop);
     } catch (err) {
       console.error(err);
       showError(`初始化失败：${err && err.message ? err.message : String(err)}`);

@@ -653,11 +653,11 @@
       this.onLost = onLost || null;
       this.time = 0;
 
-      // 环绕相机状态（支持右键/双指旋转、90° 快捷切换、随塔升高平滑爬升）
+      // 环绕相机状态（默认 ~32° 微俯角，支持右键/双指旋转、90° 快捷切换、随塔升高平滑爬升）
       this.orbitYaw = 0.32;
       this.targetOrbitYaw = 0.32;
-      this.orbitPitch = 0.34;
-      this.targetOrbitPitch = 0.34;
+      this.orbitPitch = 0.56;
+      this.targetOrbitPitch = 0.56;
       this.orbitDist = 6.2;
       this.targetOrbitDist = 6.2;
       this.camLookY = 0.9;
@@ -668,6 +668,9 @@
       // 悬空瞄准与手抖状态
       this.aimX = 0;
       this.aimZ = 0;
+      this.aimAnchorX = 0;
+      this.aimAnchorZ = 0;
+      this.hoverYaw = 0;
       this.hoverBaseY = DIE_HALF + DROP_GAP;
       this.hoverTargetSurfaceY = 0;
       this.hoverLevel = 1;
@@ -1023,47 +1026,75 @@
       this.aimGroup.visible = false;
       this.scene.add(this.aimGroup);
 
-      // 下方柔和的对准光斑（投影圆角框 + 中心准星）
-      this.aimSpotMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48),
-        new THREE.MeshBasicMaterial({
-          map: makeAimReticleTexture(),
-          transparent: true,
-          opacity: 0.85,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -2
-        })
-      );
-      this.aimSpotMesh.rotation.x = -Math.PI / 2;
-      this.aimGroup.add(this.aimSpotMesh);
+      // 实时落点射线检测器（向下检测最高接触面：底座或已落骰子顶面）
+      this.aimRaycaster = new THREE.Raycaster();
+      this._rayOrigin = new THREE.Vector3();
+      this._rayDown = new THREE.Vector3(0, -1, 0);
+      this._aimColorGold = new THREE.Color(0xf2dca6);
+      this._aimColorGreen = new THREE.Color(0x4ade80);
+
+      // 与骰子底面等大的半透明高亮落点投影框（含清晰边框）
+      this.aimBoxGroup = new THREE.Group();
+      this.aimGroup.add(this.aimBoxGroup);
+
+      this.aimBoxFillMat = new THREE.MeshBasicMaterial({
+        color: 0xf2dca6,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2
+      });
+      const fillMesh = new THREE.Mesh(new THREE.PlaneGeometry(DIE_SIZE, DIE_SIZE), this.aimBoxFillMat);
+      fillMesh.rotation.x = -Math.PI / 2;
+      this.aimBoxGroup.add(fillMesh);
+
+      const h = DIE_HALF;
+      const borderPts = [
+        new THREE.Vector3(-h, 0.002, -h),
+        new THREE.Vector3(h, 0.002, -h),
+        new THREE.Vector3(h, 0.002, h),
+        new THREE.Vector3(-h, 0.002, h)
+      ];
+      const borderGeo = new THREE.BufferGeometry().setFromPoints(borderPts);
+      this.aimBoxBorderMat = new THREE.LineBasicMaterial({
+        color: 0xf2dca6,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false
+      });
+      this.aimBoxBorder = new THREE.LineLoop(borderGeo, this.aimBoxBorderMat);
+      this.aimBoxGroup.add(this.aimBoxBorder);
 
       // 柔和的投影暗影斑，增强悬空高度感知
       this.aimShadowMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(DIE_SIZE * 1.38, DIE_SIZE * 1.38),
+        new THREE.PlaneGeometry(DIE_SIZE * 1.32, DIE_SIZE * 1.32),
         new THREE.MeshBasicMaterial({
           map: makeShadowDiscTexture(0.55),
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.62,
           depthWrite: false
         })
       );
       this.aimShadowMesh.rotation.x = -Math.PI / 2;
       this.aimGroup.add(this.aimShadowMesh);
 
-      // 极淡的香槟金垂直对准光丝
-      const lineGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(0, 1, 0)
-      ]);
-      this.aimLineMat = new THREE.LineBasicMaterial({
+      // 4 条极细半透明垂直对齐虚线（连接待落骰子底面四角到投影框四角）
+      const segPts = [];
+      for (let i = 0; i < 8; i++) segPts.push(new THREE.Vector3(0, 0, 0));
+      const cornerGeo = new THREE.BufferGeometry().setFromPoints(segPts);
+      this.aimCornerMat = new THREE.LineDashedMaterial({
         color: 0xf2dca6,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.48,
+        dashSize: 0.065,
+        gapSize: 0.055,
         depthWrite: false
       });
-      this.aimLine = new THREE.Line(lineGeo, this.aimLineMat);
-      this.aimGroup.add(this.aimLine);
+      this.aimCornerLines = new THREE.LineSegments(cornerGeo, this.aimCornerMat);
+      this.aimCornerLines.computeLineDistances();
+      this.aimGroup.add(this.aimCornerLines);
     }
 
     /**
@@ -1086,11 +1117,14 @@
       const startZ = clamp(options.startZ || 0, -2.4, 2.4);
       this.aimX = startX;
       this.aimZ = startZ;
+      this.aimAnchorX = options.anchorX != null ? options.anchorX : startX;
+      this.aimAnchorZ = options.anchorZ != null ? options.anchorZ : startZ;
 
       // 支持传入指定初始点数/朝向与远程观战模式（确保多端悬空骰完全一致）
       const face = options.face != null ? options.face : (1 + Math.floor(Math.random() * 6));
       const rot = FACE_ROTATIONS[face] || [0, 0];
       const yaw = options.yaw != null ? options.yaw : (Math.random() * Math.PI * 2);
+      this.hoverYaw = yaw;
       const eFace = new THREE.Euler(rot[0], 0, rot[1], 'XYZ');
       const qFace = new THREE.Quaternion().setFromEuler(eFace);
       const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
@@ -1319,17 +1353,29 @@
       this.targetOrbitDist = 6.2;
     }
 
-    // 相对当前相机水平朝向拖动瞄准点（旋转视角后拖动方向依然严格符合直觉）
+    // 相对当前相机水平朝向拖动瞄准点（左右滑动=相机左右，上下滑动=相机水平前后，旋转 90° 后自动适配）
     nudgeAimByScreenDelta(dxPx, dyPx) {
-      const sens = clamp(this.orbitDist * 0.00145, 0.0045, 0.014);
+      const sens = clamp(this.orbitDist * 0.00105, 0.0038, 0.0095);
       const yaw = this.orbitYaw;
       const rightX = Math.cos(yaw);
       const rightZ = -Math.sin(yaw);
       const fwdX = -Math.sin(yaw);
       const fwdZ = -Math.cos(yaw);
 
-      this.aimX += (dxPx * rightX - dyPx * fwdX) * sens;
-      this.aimZ += (dxPx * rightZ - dyPx * fwdZ) * sens;
+      const fwdScale = 1.12;
+      this.aimX += (dxPx * rightX - dyPx * fwdX * fwdScale) * sens;
+      this.aimZ += (dxPx * rightZ - dyPx * fwdZ * fwdScale) * sens;
+
+      // 限制移动范围在当前塔顶四周合理边界内（防止轻轻一划飞出塔顶太远）
+      const relX = this.aimX - (this.aimAnchorX || 0);
+      const relZ = this.aimZ - (this.aimAnchorZ || 0);
+      const relDist = Math.hypot(relX, relZ);
+      const maxLocalR = 1.45;
+      if (relDist > maxLocalR) {
+        const s = maxLocalR / relDist;
+        this.aimX = (this.aimAnchorX || 0) + relX * s;
+        this.aimZ = (this.aimAnchorZ || 0) + relZ * s;
+      }
       const maxR = 2.6;
       const dist = Math.hypot(this.aimX, this.aimZ);
       if (dist > maxR) {
@@ -1761,19 +1807,66 @@
         this.hoverMesh.position.copy(this.hoverCurPos);
         this.hoverMesh.quaternion.copy(this.hoverCurQuat);
 
-        // 柔和落点对准光斑紧贴当前塔顶承接面
-        const sy = this.hoverTargetSurfaceY + 0.006;
-        this.aimSpotMesh.position.set(this.hoverCurPos.x, sy, this.hoverCurPos.z);
-        this.aimShadowMesh.position.set(this.hoverCurPos.x, sy - 0.002, this.hoverCurPos.z);
-        const pulse = 0.96 + Math.sin(t * 3.8) * 0.04;
-        this.aimSpotMesh.scale.set(pulse, pulse, 1);
-        this.aimSpotMesh.material.opacity = 0.76 + Math.sin(t * 3.8) * 0.14;
+        // 实时射线检测正下方最高接触面（已落骰子顶面或桌面底座 y = 0）
+        const dieBottomY = this.hoverCurPos.y - DIE_HALF;
+        let contactY = 0;
+        let hitCenterX = 0;
+        let hitCenterZ = 0;
+        let hasDieUnder = false;
+        if (this.aimRaycaster && this.dynamicMeshes.length > 0) {
+          this._rayOrigin.set(this.hoverCurPos.x, dieBottomY + 0.04, this.hoverCurPos.z);
+          this.aimRaycaster.set(this._rayOrigin, this._rayDown);
+          const targets = this.dynamicMeshes.map((n) => n.mesh);
+          const hits = this.aimRaycaster.intersectObjects(targets, false);
+          if (hits.length > 0) {
+            contactY = Math.max(0, hits[0].point.y);
+            const hitMesh = hits[0].object;
+            hitCenterX = hitMesh.position.x;
+            hitCenterZ = hitMesh.position.z;
+            hasDieUnder = true;
+          }
+        }
+        const sy = contactY + 0.01;
 
-        // 垂直对准虚线光丝
-        const linePos = this.aimLine.geometry.attributes.position;
-        linePos.setXYZ(0, this.hoverCurPos.x, sy, this.hoverCurPos.z);
-        linePos.setXYZ(1, this.hoverCurPos.x, this.hoverCurPos.y - DIE_HALF, this.hoverCurPos.z);
+        // 等大投影框与柔和阴影紧贴接触面（+0.01 防闪烁）
+        const yaw = this.hoverYaw || 0;
+        this.aimBoxGroup.position.set(this.hoverCurPos.x, sy, this.hoverCurPos.z);
+        this.aimBoxGroup.rotation.y = yaw;
+        this.aimShadowMesh.position.set(this.hoverCurPos.x, sy - 0.004, this.hoverCurPos.z);
+
+        // 对齐中心时投影框轻微泛绿提示
+        const alignDist = hasDieUnder
+          ? Math.hypot(this.hoverCurPos.x - hitCenterX, this.hoverCurPos.z - hitCenterZ)
+          : (this.dynamicMeshes.length === 0 ? Math.hypot(this.hoverCurPos.x, this.hoverCurPos.z) : 99);
+        const isAligned = alignDist <= 0.13;
+        const targetCol = isAligned ? this._aimColorGreen : this._aimColorGold;
+        this.aimBoxBorderMat.color.lerp(targetCol, 0.25);
+        this.aimBoxFillMat.color.lerp(targetCol, 0.25);
+        this.aimCornerMat.color.lerp(targetCol, 0.25);
+        this.aimBoxFillMat.opacity = isAligned ? (0.24 + Math.sin(t * 5.0) * 0.05) : (0.14 + Math.sin(t * 3.8) * 0.03);
+        this.aimBoxBorderMat.opacity = isAligned ? 0.98 : 0.85;
+
+        // 4 条极细半透明垂直对齐虚线（待落骰底面四角 → 投影框四角）
+        const cosY = Math.cos(yaw);
+        const sinY = Math.sin(yaw);
+        const h = DIE_HALF;
+        const corners = [
+          [-h, -h],
+          [h, -h],
+          [h, h],
+          [-h, h]
+        ];
+        const linePos = this.aimCornerLines.geometry.attributes.position;
+        for (let i = 0; i < 4; i++) {
+          const lx = corners[i][0];
+          const lz = corners[i][1];
+          const wx = this.hoverCurPos.x + (lx * cosY + lz * sinY);
+          const wz = this.hoverCurPos.z + (-lx * sinY + lz * cosY);
+          linePos.setXYZ(i * 2, wx, dieBottomY, wz);
+          linePos.setXYZ(i * 2 + 1, wx, sy, wz);
+        }
         linePos.needsUpdate = true;
+        this.aimCornerLines.computeLineDistances();
       }
 
       // 1b. 观战端纯渲染插值（将 25Hz 快照丝滑补间到 60/120Hz 屏幕）

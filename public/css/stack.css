@@ -1700,3 +1700,50 @@ button.room-pill:active {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* ====== 屏幕右侧边缘「转 90°」快速换角按钮 ====== */
+.btn-side-rotate {
+  position: fixed;
+  right: 12px;
+  top: 52%;
+  transform: translateY(-50%);
+  z-index: 22;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--gold-line);
+  background: var(--glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--ivory);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  line-height: 1;
+  box-shadow: var(--glass-highlight), 0 6px 20px rgba(0, 0, 0, 0.36);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.btn-side-rotate:active {
+  transform: translateY(-50%) scale(0.92);
+  border-color: var(--gold-bright);
+  background: rgba(230, 194, 122, 0.22);
+}
+
+.btn-side-rotate .side-rot-icon {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+
+.btn-side-rotate .side-rot-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-top: 1px;
+}

@@ -542,6 +542,8 @@
       surfaceY,
       startX: towerCenter.x + Math.cos(offA) * offR,
       startZ: towerCenter.z + Math.sin(offA) * offR,
+      anchorX: towerCenter.x,
+      anchorZ: towerCenter.z,
       isRemote: false
     });
     scene3d.setTowerFocusHeight(surfaceY);
@@ -592,6 +594,7 @@
       const hs = matchPayload.hoverSpec;
       const cfg = window.DiceConfigRegistry.getDiceConfig(hs.configId || 'normal');
       state.currentDieConfig = cfg;
+      const tc = physics.getTowerCenterXZ();
       scene3d.prepareHoverDie({
         config: cfg,
         face: hs.face,
@@ -600,6 +603,8 @@
         surfaceY: state.prevDieTopY,
         startX: hs.startX || 0,
         startZ: hs.startZ || 0,
+        anchorX: tc.x,
+        anchorZ: tc.z,
         isRemote: !state.isAuthority
       });
       scene3d.setTowerFocusHeight(state.prevDieTopY);
@@ -1478,6 +1483,13 @@
       window.DiceAudio.tick();
       scene3d.rotateCameraBy90();
     });
+    const sideRotBtn = $('btn-side-rotate-90');
+    if (sideRotBtn) {
+      sideRotBtn.addEventListener('click', () => {
+        window.DiceAudio.tick();
+        scene3d.rotateCameraBy90();
+      });
+    }
     $('btn-reset').addEventListener('click', resetSoloGame);
     $('btn-gameover-retry').addEventListener('click', () => {
       if (state.mode === 'online' && state.socket) {

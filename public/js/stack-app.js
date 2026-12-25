@@ -135,12 +135,7 @@
     return ok;
   }
 
-  function setProgress(pct, statusText) {
-    const fill = $('splash-progress-fill');
-    if (fill) fill.style.width = `${Math.min(100, Math.max(8, pct))}%`;
-    const st = $('splash-status-text');
-    if (st && statusText) st.textContent = statusText;
-  }
+  function setProgress() {}
 
   function showError(msg) {
     const el = $('error-banner');
@@ -3643,17 +3638,6 @@
       if (state.roomCodeFromUrl && typeof window.io === 'function') {
         ensureSocket();
       }
-
-      // 完成首帧渲染后以 300ms 柔和淡出并从 DOM 移除开屏页，彻底不挡点击
-      requestAnimationFrame(() => {
-        const splash = $('splash-screen');
-        if (splash) {
-          splash.classList.add('is-done');
-          setTimeout(() => {
-            if (splash.parentNode) splash.parentNode.removeChild(splash);
-          }, 320);
-        }
-      });
 
       lastFrameTs = performance.now();
       const onAppBg = () => {

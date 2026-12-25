@@ -127,6 +127,14 @@
       this.onCollision = options.onCollision || null;
       this.onNonBaseTableHit = options.onNonBaseTableHit || null;
       this.onLavaCooled = options.onLavaCooled || null;
+      this.onBombDefused = options.onBombDefused || null;
+      this.onBombExploded = options.onBombExploded || null;
+      this.onMysteryRevealed = options.onMysteryRevealed || null;
+      this.onHourglassShrink = options.onHourglassShrink || null;
+      this.onHourglassLocked = options.onHourglassLocked || null;
+      this.onMotorFinished = options.onMotorFinished || null;
+      this.onGlassCracked = options.onGlassCracked || null;
+      this.onGlassShattered = options.onGlassShattered || null;
       this.fixedDt = options.fixedDt || FIXED_DT;
       this.accumulator = 0;
       this.world = null;
@@ -138,6 +146,7 @@
       this.didNonBaseTouchTable = false;
       this.activeShake = null; // { intensity, elapsed, duration, phase }
       this.activeWind = null;  // { dir, strength, elapsed, duration }
+      this.activeMotor = null; // { entryId, elapsed, duration }
       this._idSeq = 1;
     }
 
@@ -176,6 +185,7 @@
       this.didNonBaseTouchTable = false;
       this.activeShake = null;
       this.activeWind = null;
+      this.activeMotor = null;
       this.accumulator = 0;
     }
 
@@ -305,6 +315,14 @@
         springBouncing: false,
         lavaState: cfg.lavaCooling ? 'molten' : null,
         lavaContactTimer: 0,
+        bombState: cfg.isBomb ? 'idle' : null,
+        bombRemain: 5.0,
+        mysteryRevealed: !cfg.isMystery,
+        hourglassShrinking: false,
+        hourglassLocked: !cfg.isHourglass,
+        hourglassTick: 0,
+        glassState: cfg.isGlass ? 'intact' : null,
+        glassCooldown: 0,
         tiltOver45Timer: 0,
         lastTopValue: getTopFaceValue(body)
       };
@@ -328,7 +346,11 @@
           id: e.id,
           index: e.index,
           configId: (e.config && e.config.id) || 'normal',
+          scale: round(e.scale || 1.0),
           lavaCooled: e.lavaState === 'cooled',
+          glassState: e.glassState || null,
+          bombState: e.bombState || null,
+          hourglassLocked: !!e.hourglassLocked,
           faceValue: getTopFaceValue(e.body),
           p: [round(p.x), round(p.y), round(p.z)],
           q: [round(q.x), round(q.y), round(q.z), round(q.w)],
@@ -383,7 +405,7 @@
           w: item.q && item.q[3] != null ? item.q[3] : 1
         });
 
-        const scale = cfg.scale || 1.0;
+        const scale = item.scale != null ? Number(item.scale) : (cfg.scale || 1.0);
         const size = DIE_SIZE * scale;
         const half = size * 0.5;
         const isLavaCooled = !!cfg.lavaCooling && (item.lavaCooled !== false);
@@ -454,6 +476,14 @@
           springBouncing: false,
           lavaState: cfg.lavaCooling ? (isLavaCooled ? 'cooled' : 'molten') : null,
           lavaContactTimer: isLavaCooled ? 2.0 : 0,
+          bombState: cfg.isBomb ? (item.bombState || 'defused') : null,
+          bombRemain: 5.0,
+          mysteryRevealed: true,
+          hourglassShrinking: false,
+          hourglassLocked: item.hourglassLocked != null ? !!item.hourglassLocked : !cfg.isHourglass,
+          hourglassTick: 0,
+          glassState: cfg.isGlass ? (item.glassState || 'intact') : null,
+          glassCooldown: 0,
           tiltOver45Timer: 0,
           lastTopValue: item.faceValue || getTopFaceValue(body)
         };
@@ -641,6 +671,7 @@
         this._applyMagnetForces(this.fixedDt);
         this._updateSpring(this.fixedDt);
         this._updateLava(this.fixedDt);
+        this._updateThrillDice(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -668,6 +699,7 @@
           const v = pointVelocity(entry.body, { x: pos.x, y: 0, z: pos.z });
           const relSpeed = Math.hypot(v.x, v.y, v.z);
           this._maybeSpring(entry, relSpeed);
+          this._maybeRevealMystery(entry);
 
           if (entry.index > 0) {
             this.didNonBaseTouchTable = true;
@@ -700,6 +732,9 @@
 
           this._maybeSpring(e1, relSpeed);
           this._maybeSpring(e2, relSpeed);
+          this._maybeRevealMystery(e1);
+          this._maybeRevealMystery(e2);
+          this._handleDicePairSpecials(e1, e2, relSpeed);
           const lo = Math.min(e1.id, e2.id);
           const hi = Math.max(e1.id, e2.id);
           if (this.onCollision) {
@@ -724,6 +759,246 @@
       const upWorld = rotateVecByQuat(entry.initialUpLocal, q);
       const dot = Math.max(-1, Math.min(1, upWorld.y));
       return (Math.acos(dot) * 180) / Math.PI;
+    }
+
+    // ====== 5 种高能刺激骰子物理机制 ======
+    armBomb(entryId) {
+      const e = this.diceEntries.find((x) => x.id === Number(entryId));
+      if (!e || !e.config || !e.config.isBomb || e.bombState === 'defused' || e.bombState === 'exploded') return null;
+      e.bombState = 'armed';
+      e.bombRemain = 5.0;
+      return e;
+    }
+
+    getActiveBomb() {
+      for (let i = this.diceEntries.length - 1; i >= 0; i--) {
+        if (this.diceEntries[i].bombState === 'armed') return this.diceEntries[i];
+      }
+      return null;
+    }
+
+    startHourglassShrink(entryId) {
+      const e = this.diceEntries.find((x) => x.id === Number(entryId));
+      if (!e || !e.config || !e.config.isHourglass || e.hourglassLocked) return;
+      e.hourglassShrinking = true;
+      e.hourglassTick = 0;
+    }
+
+    startMotorVibration(entryId, durationMs = 2500) {
+      this.wakeUpTower();
+      this.activeMotor = {
+        entryId: Number(entryId) || 0,
+        elapsed: 0,
+        duration: Math.max(0.4, (durationMs || 2500) / 1000)
+      };
+    }
+
+    _maybeRevealMystery(entry) {
+      if (!entry || entry.mysteryRevealed || !entry.config || !entry.config.isMystery) return;
+      entry.mysteryRevealed = true;
+      const targetId = window.DiceConfigRegistry && typeof window.DiceConfigRegistry.pickMysteryTarget === 'function'
+        ? window.DiceConfigRegistry.pickMysteryTarget()
+        : 'sponge';
+      const newCfg = window.DiceConfigRegistry.getDiceConfig(targetId);
+      const RAPIER = this.RAPIER;
+      entry.config = newCfg;
+      entry.springUsed = !newCfg.springBounce;
+      if (entry.body) {
+        entry.body.setLinearDamping(newCfg.linearDamping != null ? newCfg.linearDamping : 0.05);
+        entry.body.setAngularDamping(lowAngDamp(newCfg));
+      }
+      if (entry.collider) {
+        entry.collider.setFriction(newCfg.friction != null ? newCfg.friction : 0.45);
+        entry.collider.setRestitution(newCfg.restitution != null ? newCfg.restitution : 0.08);
+        if (RAPIER && RAPIER.CoefficientCombineRule) {
+          const mapRule = (rule) => (rule === 'min' ? RAPIER.CoefficientCombineRule.Min : (rule === 'max' ? RAPIER.CoefficientCombineRule.Max : RAPIER.CoefficientCombineRule.Average));
+          if (typeof entry.collider.setFrictionCombineRule === 'function') entry.collider.setFrictionCombineRule(mapRule(newCfg.frictionCombineRule));
+          if (typeof entry.collider.setRestitutionCombineRule === 'function') entry.collider.setRestitutionCombineRule(mapRule(newCfg.restitutionCombineRule));
+        }
+        const mass = newCfg.mass || 1.0;
+        const size = DIE_SIZE * (entry.scale || 1.0);
+        const inertia = (1 / 6) * mass * size * size;
+        if (typeof entry.collider.setMassProperties === 'function') {
+          entry.collider.setMassProperties(mass, entry.comOffset || { x: 0, y: 0, z: 0 }, { x: inertia, y: inertia, z: inertia }, { x: 0, y: 0, z: 0, w: 1 });
+        }
+      }
+      if (typeof this.onMysteryRevealed === 'function') {
+        this.onMysteryRevealed(entry, newCfg);
+      }
+    }
+
+    _handleDicePairSpecials(e1, e2, relSpeed) {
+      const lower = e1.index < e2.index ? e1 : e2;
+      const upper = e1.index < e2.index ? e2 : e1;
+
+      // 1) 拆弹判定：新骰子盖到正在倒计时的拆弹骰上方，立刻拆弹成功！
+      if (lower.bombState === 'armed' && upper.index > lower.index) {
+        lower.bombState = 'defused';
+        if (typeof this.onBombDefused === 'function') {
+          this.onBombDefused(lower);
+        }
+      }
+
+      // 2) 沙漏锁定：新骰子压到沙漏缩水骰顶面，立刻锁定尺寸停止缩水
+      if (lower.hourglassShrinking && !lower.hourglassLocked && upper.index > lower.index) {
+        lower.hourglassShrinking = false;
+        lower.hourglassLocked = true;
+        if (typeof this.onHourglassLocked === 'function') {
+          this.onHourglassLocked(lower);
+        }
+      }
+
+      // 3) 脆弱玻璃两段式预警：直接重砸(relSpeed >= 2.25) 或 重型骰子(heavy_iron/jumbo)落压整座塔
+      const isHeavyUpper = upper.config && (upper.config.id === 'heavy_iron' || upper.config.id === 'jumbo');
+      if (lower.glassState && lower.glassState !== 'shattered' && (isHeavyUpper || relSpeed >= 2.25)) {
+        this._applyGlassStress(lower);
+      }
+      if (isHeavyUpper && relSpeed >= 0.25) {
+        for (let i = 0; i < this.diceEntries.length; i++) {
+          const g = this.diceEntries[i];
+          if (g !== lower && g.index < upper.index && g.glassState && g.glassState !== 'shattered') {
+            this._applyGlassStress(g);
+          }
+        }
+      }
+    }
+
+    _applyGlassStress(entry) {
+      if (!entry || !entry.glassState || entry.glassState === 'shattered' || entry.glassCooldown > 0) return;
+      entry.glassCooldown = 0.55;
+      if (entry.glassState === 'intact') {
+        entry.glassState = 'cracked';
+        if (typeof this.onGlassCracked === 'function') {
+          this.onGlassCracked(entry);
+        }
+      } else if (entry.glassState === 'cracked') {
+        entry.glassState = 'shattered';
+        const p = entry.body ? entry.body.translation() : { x: 0, y: 0.5, z: 0 };
+        const pos = { x: p.x, y: p.y, z: p.z };
+        if (entry.collider) {
+          this.colliderToEntry.delete(entry.collider.handle);
+        }
+        if (entry.body) {
+          this.world.removeRigidBody(entry.body);
+        }
+        const idx = this.diceEntries.indexOf(entry);
+        if (idx !== -1) this.diceEntries.splice(idx, 1);
+        this.wakeUpTower();
+        if (typeof this.onGlassShattered === 'function') {
+          this.onGlassShattered(entry, pos);
+        }
+      }
+    }
+
+    _shrinkHourglassDie(entry) {
+      const RAPIER = this.RAPIER;
+      const minScale = (entry.config && entry.config.minScale) || 0.68;
+      if (entry.scale <= minScale + 0.001) {
+        entry.hourglassShrinking = false;
+        return;
+      }
+      const oldHalf = entry.half || DIE_HALF;
+      const newScale = Math.max(minScale, Number((entry.scale - 0.025).toFixed(4)));
+      const newSize = DIE_SIZE * newScale;
+      const newHalf = newSize * 0.5;
+      const deltaHalf = oldHalf - newHalf;
+
+      // 替换碰撞体为精确缩小后的圆角立方体
+      if (entry.collider) {
+        this.colliderToEntry.delete(entry.collider.handle);
+        this.world.removeCollider(entry.collider, false);
+      }
+      const cfg = entry.config || {};
+      const r = Math.max(0.045, Math.min(newHalf * 0.45, (cfg.bevelRadius || 0.165) * newScale));
+      const ih = newHalf - r;
+      const mass = cfg.mass || 0.9;
+      const inertia = (1 / 6) * mass * newSize * newSize;
+      const colDesc = RAPIER.ColliderDesc.roundCuboid(ih, ih, ih, r)
+        .setFriction(cfg.friction != null ? cfg.friction : 0.55)
+        .setRestitution(cfg.restitution != null ? cfg.restitution : 0.05)
+        .setMassProperties(mass, entry.comOffset || { x: 0, y: 0, z: 0 }, { x: inertia, y: inertia, z: inertia }, { x: 0, y: 0, z: 0, w: 1 })
+        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+      if (RAPIER.CoefficientCombineRule) {
+        colDesc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max);
+        colDesc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min);
+      }
+      const newCol = this.world.createCollider(colDesc, entry.body);
+      entry.collider = newCol;
+      this.colliderToEntry.set(newCol.handle, entry);
+      entry.scale = newScale;
+      entry.half = newHalf;
+
+      // 贴合下方支撑面，避免缩水瞬间悬空掉砸
+      const curP = entry.body.translation();
+      entry.body.setTranslation({ x: curP.x, y: Math.max(newHalf, curP.y - deltaHalf), z: curP.z }, true);
+
+      if (typeof this.onHourglassShrink === 'function') {
+        this.onHourglassShrink(entry);
+      }
+    }
+
+    _updateThrillDice(dt) {
+      // 1) 拆弹倒计时 & 沙漏缩水 & 玻璃冷却
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        if (e.glassCooldown > 0) {
+          e.glassCooldown = Math.max(0, e.glassCooldown - dt);
+        }
+        if (e.bombState === 'armed') {
+          e.bombRemain -= dt;
+          if (e.bombRemain <= 0) {
+            e.bombRemain = 0;
+            e.bombState = 'exploded';
+            const bp = e.body.translation();
+            // 冲击波将整座塔炸散
+            for (let j = 0; j < this.diceEntries.length; j++) {
+              const t = this.diceEntries[j];
+              const tp = t.body.translation();
+              const dx = tp.x - bp.x + (Math.random() - 0.5) * 0.25;
+              const dz = tp.z - bp.z + (Math.random() - 0.5) * 0.25;
+              const d = Math.hypot(dx, dz) || 1;
+              t.body.wakeUp();
+              t.body.applyImpulse({ x: (dx / d) * 3.8, y: 3.2 + Math.random() * 1.4, z: (dz / d) * 3.8 }, true);
+              t.body.applyTorqueImpulse({ x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.2, z: (Math.random() - 0.5) * 1.6 }, true);
+            }
+            if (typeof this.onBombExploded === 'function') {
+              this.onBombExploded(e, { x: bp.x, y: bp.y, z: bp.z });
+            }
+          }
+        }
+        if (e.hourglassShrinking && !e.hourglassLocked) {
+          e.hourglassTick += dt;
+          if (e.hourglassTick >= 0.2) {
+            e.hourglassTick -= 0.2;
+            this._shrinkHourglassDie(e);
+          }
+        }
+      }
+
+      // 2) 微震马达骰：2.5 秒高频低幅往复微震（平衡塔绝不倒，歪塔剧烈晃）
+      if (this.activeMotor) {
+        this.activeMotor.elapsed += dt;
+        const mt = this.activeMotor.elapsed / this.activeMotor.duration;
+        if (mt >= 1) {
+          const finishedId = this.activeMotor.entryId;
+          this.activeMotor = null;
+          if (typeof this.onMotorFinished === 'function') {
+            this.onMotorFinished(finishedId);
+          }
+        } else {
+          const env = Math.sin(mt * Math.PI);
+          const wx = Math.sin(this.activeMotor.elapsed * 56) * env;
+          const wz = Math.cos(this.activeMotor.elapsed * 47) * env;
+          const n = this.diceEntries.length;
+          for (let i = 1; i < n; i++) {
+            const e = this.diceEntries[i];
+            e.body.wakeUp();
+            const hMul = 0.5 + (i / Math.max(1, n)) * 0.7;
+            const amp = 0.22 * hMul * dt;
+            e.body.applyImpulse({ x: wx * amp, y: 0, z: wz * amp }, true);
+          }
+        }
+      }
     }
 
     // 熔岩石化骰：接触塔身稳住 2 秒后冷却石化为黑曜石（摩擦飙升至 0.82，线阻尼升至 0.25）

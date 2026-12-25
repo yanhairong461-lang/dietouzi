@@ -236,6 +236,7 @@
     currentDieConfig: null,
     wildHistory: [],
     bonusScore: 0,
+    lastBombBeepAt: 0,
     pendingWildWind: null,
     pendingForceHeavyIron: false,
     windDelayTimer: null
@@ -467,6 +468,38 @@
         }
       }
     }
+
+    // 定时拆弹骰顶部 5s 倒计时浮标 + 节奏加快的“滴滴”声与红灯快闪
+    const bombTag = $('bomb-countdown-tag');
+    if (bombTag && physics) {
+      const bomb = physics.getActiveBomb();
+      const showBomb = bomb && (state.phase === 'AIMING' || state.phase === 'DROPPING' || state.phase === 'BREATH_CHECK');
+      if (!showBomb) {
+        bombTag.classList.add('hidden');
+      } else {
+        const rem = Math.max(0, bomb.bombRemain);
+        scene3d.setBombVisualState(bomb.id, 'armed', rem);
+        const now = performance.now();
+        const beepInterval = rem <= 1.5 ? 200 : (rem <= 3.0 ? 380 : 650);
+        if (now - state.lastBombBeepAt >= beepInterval) {
+          state.lastBombBeepAt = now;
+          window.DiceAudio.bombBeep(rem <= 2.0);
+        }
+        const bPos = scene3d.getDieTopScreenAnchor(bomb.id);
+        if (bPos && bPos.visible) {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          const bx = Math.min(w - 46, Math.max(46, bPos.x));
+          const by = Math.min(h - 160, Math.max(96, bPos.y));
+          bombTag.textContent = `💣 ${rem.toFixed(1)}s`;
+          bombTag.classList.toggle('is-urgent', rem <= 2.0);
+          bombTag.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(by)}px, 0) translate(-50%, -100%)`;
+          bombTag.classList.remove('hidden');
+        } else {
+          bombTag.classList.add('hidden');
+        }
+      }
+    }
   }
 
   function isOverlayOpen() {
@@ -491,7 +524,12 @@
     jumbo: '巨无霸-大平台建新基',
     mini: '迷你骰-袖珍双倍高分',
     gyro: '陀螺骰-抗歪稳塔',
-    lava: '熔岩骰-稳住2秒石化防滑'
+    lava: '熔岩骰-稳住2秒石化防滑',
+    bomb: '拆弹骰-5秒内快盖住！',
+    mystery: '盲盒骰-落地随机变身',
+    hourglass: '沙漏骰-不压住会缩水',
+    motor: '马达骰-抗震2.5秒加分',
+    glass: '玻璃骰-怕重砸小心轻放'
   };
   const CULPRIT_TEXT = {
     normal: '被普通骰压塌',
@@ -507,7 +545,12 @@
     jumbo: '被巨无霸压塌',
     mini: '被迷你骰失衡滑塌',
     gyro: '被陀螺骰带塌',
-    lava: '被熔岩骰滑塌'
+    lava: '被熔岩骰滑塌',
+    bomb: '拆弹超时炸毁骰塔',
+    mystery: '被盲盒骰变身带塌',
+    hourglass: '被沙漏骰缩水滑塌',
+    motor: '被马达骰震塌',
+    glass: '脆弱玻璃骰碎裂塌方'
   };
 
   function updateMaterialPill(cfg) {
@@ -758,12 +801,13 @@
     let cfgId = 'normal';
     if (state.gameMode === 'wild') {
       const last1 = state.wildHistory.length ? state.wildHistory[state.wildHistory.length - 1] : null;
-      if (state.pendingForceHeavyIron && last1 !== 'mini') {
+      const forbidIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
+      if (state.pendingForceHeavyIron && !forbidIron) {
         cfgId = 'heavy_iron';
         state.pendingForceHeavyIron = false;
       } else {
         state.pendingForceHeavyIron = false;
-        cfgId = window.DiceConfigRegistry.pickWildDiceType(state.wildHistory);
+        cfgId = window.DiceConfigRegistry.pickWildDiceType(state.wildHistory, nextLevel);
       }
       state.wildHistory.push(cfgId);
     } else {
@@ -1194,6 +1238,21 @@
       );
     }
     prepareSoloAim();
+    // 落稳且下颗待投放骰子已生成完毕：激活定时拆弹倒计时 / 沙漏缩水 / 马达 2.5s 抗震测试
+    if (entry && entry.config) {
+      if (entry.config.isBomb) {
+        physics.armBomb(entry.id);
+        state.lastBombBeepAt = 0;
+        showToast('💣 定时拆弹启动！5 秒内快把下一颗盖上去！');
+      } else if (entry.config.isHourglass) {
+        physics.startHourglassShrink(entry.id);
+      } else if (entry.config.isMotor) {
+        physics.startMotorVibration(entry.id, 2500);
+        if (scene3d) scene3d.setMotorActive(entry.id, true);
+        window.DiceAudio.motorBuzzSound(2500);
+        showToast('⚡ 马达骰启动 2.5s 抗震测试！');
+      }
+    }
   }
 
   /* ====== 主循环（单机/权威端物理演算，观战端插值纯渲染） ====== */
@@ -1281,11 +1340,12 @@
           }
         }
       } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0) {
-        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景模式）
-        physics.step(dt, { keepAwake: !!(physics.activeShake || physics.activeWind) });
+        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达）
+        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb());
+        physics.step(dt, { keepAwake: activeSpecial });
         scene3d.syncPhysicsMeshes();
         const aimStats = physics.getAllMotionStats();
-        const aimMoving = !!(physics.activeShake || physics.activeWind) || aimStats.maxLin > 0.02 || aimStats.maxAng > 0.05;
+        const aimMoving = activeSpecial || aimStats.maxLin > 0.02 || aimStats.maxAng > 0.05;
         if (aimMoving && state.mode === 'online' && state.socket && state.match && ts - state.lastPhysEmitTs >= 40) {
           state.lastPhysEmitTs = ts;
           state.socket.emit('physics_snapshot', {
@@ -1565,6 +1625,39 @@
       showToast('🪨 熔岩骰已冷却石化 · 高摩防滑！');
     });
 
+    socket.on('special_die_event', (data) => {
+      if (state.isAuthority || !state.match || data.turnSeq !== state.match.turnSeq) return;
+      const pos = data.pos ? { x: data.pos[0], y: data.pos[1], z: data.pos[2] } : null;
+      if (data.kind === 'bomb_defused') {
+        if (scene3d) scene3d.setBombVisualState(data.id, 'defused', 0);
+        window.DiceAudio.bombDefuseSound();
+        spawnPraiseFloat('DEFUSED +2!', 'milestone');
+      } else if (data.kind === 'bomb_exploded') {
+        if (scene3d) scene3d.setBombVisualState(data.id, 'exploded', 0);
+        window.DiceAudio.bombExplodeSound();
+      } else if (data.kind === 'mystery_revealed' && data.newCfgId) {
+        const cfg = window.DiceConfigRegistry.getDiceConfig(data.newCfgId);
+        if (scene3d) scene3d.transformDieMesh(data.id, cfg);
+        window.DiceAudio.mysteryRevealSound();
+        showToast(`🎁 盲盒揭晓：${cfg.icon} ${cfg.shortName}！`);
+      } else if (data.kind === 'hourglass_shrink') {
+        if (scene3d) scene3d.setDieScale(data.id, data.scale);
+        window.DiceAudio.sandTickSound();
+      } else if (data.kind === 'motor_start') {
+        if (scene3d) scene3d.setMotorActive(data.id, true);
+        window.DiceAudio.motorBuzzSound(2500);
+      } else if (data.kind === 'motor_done') {
+        if (scene3d) scene3d.setMotorActive(data.id, false);
+        spawnPraiseFloat('STABLE +1!', 'normal');
+      } else if (data.kind === 'glass_cracked') {
+        if (scene3d) scene3d.setGlassCracked(data.id);
+        window.DiceAudio.glassCrackSound();
+      } else if (data.kind === 'glass_shattered') {
+        if (scene3d) scene3d.shatterGlassMesh(data.id, pos);
+        window.DiceAudio.glassShatterSound();
+      }
+    });
+
     socket.on('turn_passed', (data) => {
       const snapArr = Array.isArray(data.towerSnapshot) ? data.towerSnapshot : [];
       const lastDie = snapArr[snapArr.length - 1];
@@ -1583,6 +1676,23 @@
         window.DiceAudio.speakPraise('Mini double!', { tier: 'milestone', rate: 1.12 });
       } else {
         celebrateStackLayer(newLayers, lastPos, { peakTilt: state.roundPeakTilt, aligned: state.roundAligned });
+      }
+      // 联机权威端：若上一颗刚落稳的是拆弹/沙漏/马达骰，在新回合悬空骰生成后激活机制
+      if (state.isAuthority && lastDie) {
+        if (lastDie.configId === 'bomb') {
+          physics.armBomb(lastDie.id);
+          state.lastBombBeepAt = 0;
+          showToast('💣 定时拆弹启动！5 秒内快把下一颗盖上去！');
+        } else if (lastDie.configId === 'hourglass') {
+          physics.startHourglassShrink(lastDie.id);
+        } else if (lastDie.configId === 'motor') {
+          physics.startMotorVibration(lastDie.id, 2500);
+          if (scene3d) scene3d.setMotorActive(lastDie.id, true);
+          window.DiceAudio.motorBuzzSound(2500);
+          if (state.socket && state.match) {
+            state.socket.emit('special_die_event', { turnSeq: state.match.turnSeq, kind: 'motor_start', id: lastDie.id });
+          }
+        }
       }
     });
 
@@ -2015,8 +2125,76 @@
       await window.RAPIER.init();
       setProgress(35);
 
+      const emitSpecial = (kind, payload = {}) => {
+        if (state.mode === 'online' && state.isAuthority && state.socket && state.match) {
+          state.socket.emit('special_die_event', { turnSeq: state.match.turnSeq, kind, ...payload });
+        }
+      };
+
       physics = new window.DiceStackPhysics({
         RAPIER: window.RAPIER,
+        onBombDefused: (entry) => {
+          state.bonusScore += 2;
+          if (scene3d) scene3d.setBombVisualState(entry.id, 'defused', 0);
+          window.DiceAudio.bombDefuseSound();
+          spawnPraiseFloat('DEFUSED +2!', 'milestone');
+          window.DiceAudio.speakPraise('Defused! Awesome!', { tier: 'milestone', rate: 1.12 });
+          showToast('💚 拆弹成功！额外奖励 +2 分！');
+          emitSpecial('bomb_defused', { id: entry.id });
+          updateHudUI();
+        },
+        onBombExploded: (entry, pos) => {
+          if (scene3d) scene3d.setBombVisualState(entry.id, 'exploded', 0);
+          window.DiceAudio.bombExplodeSound();
+          emitSpecial('bomb_exploded', { id: entry.id, pos: pos ? [pos.x, pos.y, pos.z] : null });
+          state.culpritId = 'bomb';
+          triggerCollapse('💣 拆弹超时 · 定时炸弹引爆！');
+        },
+        onMysteryRevealed: (entry, newCfg) => {
+          if (scene3d) scene3d.transformDieMesh(entry.id, newCfg);
+          window.DiceAudio.mysteryRevealSound();
+          state.currentDieConfig = newCfg;
+          updateMaterialPill(newCfg);
+          showToast(`🎁 盲盒揭晓：变身为 ${newCfg.icon} ${newCfg.shortName}！`);
+          emitSpecial('mystery_revealed', { id: entry.id, newCfgId: newCfg.id });
+        },
+        onHourglassShrink: (entry) => {
+          if (scene3d) {
+            scene3d.setDieScale(entry.id, entry.scale);
+            const newTopY = physics.getTowerTopY();
+            state.prevDieTopY = newTopY;
+            scene3d.refreshHoverSurfaceHeight(newTopY);
+            scene3d.setTowerFocusHeight(newTopY);
+          }
+          window.DiceAudio.sandTickSound();
+          emitSpecial('hourglass_shrink', { id: entry.id, scale: entry.scale });
+        },
+        onHourglassLocked: () => {
+          showToast('⏳ 沙漏骰已压住锁定尺寸！');
+        },
+        onMotorFinished: (entryId) => {
+          if (scene3d) scene3d.setMotorActive(entryId, false);
+          if (state.phase !== 'COLLAPSING' && state.phase !== 'GAMEOVER') {
+            state.bonusScore += 1;
+            spawnPraiseFloat('STABLE +1!', 'normal');
+            window.DiceAudio.speakPraise('Stable!', { tier: 'normal', rate: 1.12 });
+            showToast('⚡ 抗震成功！STABLE +1 分');
+            emitSpecial('motor_done', { id: entryId });
+            updateHudUI();
+          }
+        },
+        onGlassCracked: (entry) => {
+          if (scene3d) scene3d.setGlassCracked(entry.id);
+          window.DiceAudio.glassCrackSound();
+          showToast('🪟 咔嚓！脆弱玻璃骰出现裂纹，小心别再重压！');
+          emitSpecial('glass_cracked', { id: entry.id });
+        },
+        onGlassShattered: (entry, pos) => {
+          if (scene3d) scene3d.shatterGlassMesh(entry.id, pos);
+          window.DiceAudio.glassShatterSound();
+          showToast('💥 脆弱玻璃骰碎裂塌方！');
+          emitSpecial('glass_shattered', { id: entry.id, pos: pos ? [pos.x, pos.y, pos.z] : null });
+        },
         onLavaCooled: (entry) => {
           const p = entry && entry.body ? entry.body.translation() : null;
           if (scene3d) scene3d.triggerLavaCooled(entry.id, p);

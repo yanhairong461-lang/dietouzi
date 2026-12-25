@@ -647,6 +647,241 @@
       }
     },
 
+    // 15. 定时拆弹骰（高能：落稳且下颗生成后启动5秒倒计时，盖住拆弹得+2双倍分，超时炸塔）
+    bomb: {
+      id: 'bomb',
+      category: 'thrill',
+      name: '定时拆弹骰',
+      shortName: '拆弹骰',
+      icon: '💣',
+      badge: '5s',
+      desc: '5秒内快盖住！拆弹+2分',
+      isBomb: true,
+      scale: 1.0,
+      mass: 1.0,
+      friction: 0.50,
+      frictionCombineRule: 'average',
+      restitution: 0.05,
+      restitutionCombineRule: 'min',
+      linearDamping: 0.05,
+      angularDamping: 0.10,
+      angDampOverride: 0.10,
+      bevelRadius: 0.16,
+      comOffsetRange: [0.008, 0.014],
+      releaseTiltDegRange: [0.4, 0.8],
+      releaseAngVelRange: 0.04,
+      audioPitch: 0.9,
+      audioGain: 1.0,
+      audioTimbre: 'heavy_iron',
+      appearance: {
+        bodyColor: 0x241216,
+        faceTint: '#ff9090',
+        bombLight: true,
+        roughness: 0.30,
+        metalness: 0.62,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.18,
+        ior: 1.5,
+        sheenColor: 0xff4444,
+        sheenStrength: 0.2,
+        emissive: 0x6b0b14,
+        emissiveIntensity: 0.28,
+        envMapIntensity: 1.25,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xff2d2d,
+        pipColor: 0xffb4b4
+      }
+    },
+
+    // 16. 盲盒问号骰（高能：落地瞬间随机变为7种安全材质之一）
+    mystery: {
+      id: 'mystery',
+      category: 'thrill',
+      name: '盲盒问号骰',
+      shortName: '盲盒骰',
+      icon: '🎁',
+      badge: '?',
+      desc: '落地随机变身',
+      isMystery: true,
+      scale: 1.0,
+      mass: 1.0,
+      friction: 0.45,
+      frictionCombineRule: 'average',
+      restitution: 0.08,
+      restitutionCombineRule: 'average',
+      linearDamping: 0.05,
+      angularDamping: 0.10,
+      angDampOverride: 0.10,
+      bevelRadius: 0.165,
+      comOffsetRange: [0.01, 0.02],
+      releaseTiltDegRange: [0.5, 1.0],
+      releaseAngVelRange: 0.06,
+      audioPitch: 1.15,
+      audioGain: 1.0,
+      audioTimbre: 'normal',
+      appearance: {
+        bodyColor: 0x8b5cf6,
+        faceTint: '#ffffff',
+        mysteryBox: true,
+        roughness: 0.18,
+        metalness: 0.22,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        ior: 1.54,
+        sheenColor: 0xfde047,
+        sheenStrength: 0.35,
+        emissive: 0x4c1d95,
+        emissiveIntensity: 0.28,
+        envMapIntensity: 1.4,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xfde047,
+        pipColor: 0xfef08a
+      }
+    },
+
+    // 17. 沙漏缩水骰（高能：落稳后未压住会每0.2s缩水至最低0.68x，压住立刻锁定）
+    hourglass: {
+      id: 'hourglass',
+      category: 'thrill',
+      name: '沙漏缩水骰',
+      shortName: '沙漏骰',
+      icon: '⏳',
+      badge: '缩',
+      desc: '不压住会缩水',
+      isHourglass: true,
+      minScale: 0.68,
+      scale: 1.0,
+      mass: 0.9,
+      friction: 0.55,
+      frictionCombineRule: 'max',
+      restitution: 0.05,
+      restitutionCombineRule: 'min',
+      linearDamping: 0.06,
+      angularDamping: 0.10,
+      angDampOverride: 0.10,
+      bevelRadius: 0.165,
+      comOffsetRange: [0.008, 0.015],
+      releaseTiltDegRange: [0.45, 0.85],
+      releaseAngVelRange: 0.05,
+      audioPitch: 1.2,
+      audioGain: 0.92,
+      audioTimbre: 'ice',
+      appearance: {
+        bodyColor: 0xe6b85c,
+        faceTint: '#fff1c7',
+        roughness: 0.12,
+        metalness: 0.15,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        ior: 1.46,
+        sheenColor: 0xffe49e,
+        sheenStrength: 0.28,
+        emissive: 0x6b4408,
+        emissiveIntensity: 0.22,
+        envMapIntensity: 1.4,
+        opacity: 0.78,
+        transparent: true,
+        onePipColor: 0xfff8dc,
+        pipColor: 0x4a2e05
+      }
+    },
+
+    // 18. 微震马达骰（高能：落稳后触发2.5s高频低幅抗震测试，稳住加分STABLE +1!）
+    motor: {
+      id: 'motor',
+      category: 'thrill',
+      name: '微震马达骰',
+      shortName: '马达骰',
+      icon: '⚡',
+      badge: '震',
+      desc: '抗震2.5秒加分',
+      isMotor: true,
+      scale: 1.0,
+      mass: 1.05,
+      friction: 0.52,
+      frictionCombineRule: 'average',
+      restitution: 0.05,
+      restitutionCombineRule: 'min',
+      linearDamping: 0.06,
+      angularDamping: 0.10,
+      angDampOverride: 0.10,
+      bevelRadius: 0.16,
+      comOffsetRange: [0.008, 0.015],
+      releaseTiltDegRange: [0.45, 0.85],
+      releaseAngVelRange: 0.05,
+      audioPitch: 1.1,
+      audioGain: 1.0,
+      audioTimbre: 'heavy_iron',
+      appearance: {
+        bodyColor: 0x525c6b,
+        faceTint: '#dbeafe',
+        motorArc: true,
+        roughness: 0.26,
+        metalness: 0.82,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.15,
+        ior: 1.5,
+        sheenColor: 0x38bdf8,
+        sheenStrength: 0.22,
+        emissive: 0x0c3452,
+        emissiveIntensity: 0.22,
+        envMapIntensity: 1.5,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0x38bdf8,
+        pipColor: 0xe0f2fe
+      }
+    },
+
+    // 19. 脆弱玻璃骰（高能：两段式预警，首次重压/重砸出现裂纹，二次重压直接碎裂塌方）
+    glass: {
+      id: 'glass',
+      category: 'thrill',
+      name: '脆弱玻璃骰',
+      shortName: '玻璃骰',
+      icon: '🪟',
+      badge: '脆',
+      desc: '怕重砸小心轻放',
+      isGlass: true,
+      scale: 1.0,
+      mass: 0.65,
+      friction: 0.48,
+      frictionCombineRule: 'average',
+      restitution: 0.05,
+      restitutionCombineRule: 'min',
+      linearDamping: 0.06,
+      angularDamping: 0.10,
+      angDampOverride: 0.10,
+      bevelRadius: 0.168,
+      comOffsetRange: [0.008, 0.014],
+      releaseTiltDegRange: [0.4, 0.8],
+      releaseAngVelRange: 0.04,
+      audioPitch: 1.58,
+      audioGain: 0.9,
+      audioTimbre: 'ice',
+      appearance: {
+        bodyColor: 0xdff6ff,
+        faceTint: '#f0faff',
+        glassCracks: true,
+        roughness: 0.04,
+        metalness: 0.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        ior: 1.52,
+        sheenColor: 0xffffff,
+        sheenStrength: 0.30,
+        emissive: 0x164e63,
+        emissiveIntensity: 0.10,
+        envMapIntensity: 1.65,
+        opacity: 0.54,
+        transparent: true,
+        onePipColor: 0xf43f5e,
+        pipColor: 0x0f3b57
+      }
+    },
+
     // 兼容保留：橡胶骰（不进入百变危楼随机池）
     rubber: {
       id: 'rubber',
@@ -692,30 +927,52 @@
     }
   };
 
-  // 【百变危楼】14 种骰子权重：普通 35%，救场 5 种共 30%，挑战 7 种共 30%，预警 5%
+  // 【百变危楼】全 19 种骰子分层权重与防连坑：
+  // 1~3 层：基础温和池（不刷 5 种高能刺激骰）
+  // 4 层及以上：普通 30%｜救场稳塔(5种) 25%｜经典博弈(8种) 25%｜高能刺激(5种) 20%
   const RESCUE_IDS = ['glue', 'sponge', 'gyro', 'jumbo', 'lava'];
   const CHALLENGE_IDS = ['ice', 'heavy_iron', 'jelly', 'magnet', 'spring', 'eccentric', 'mini'];
-  const ASSIST_IDS = ['chameleon'];
-  const WILD_SPECIAL_IDS = RESCUE_IDS.concat(CHALLENGE_IDS, ASSIST_IDS);
-  const WILD_WEIGHTS = [
+  const CLASSIC_PLAY_IDS = ['ice', 'heavy_iron', 'jelly', 'magnet', 'spring', 'eccentric', 'mini', 'chameleon'];
+  const THRILL_IDS = ['bomb', 'mystery', 'hourglass', 'motor', 'glass'];
+  const MYSTERY_POOL = ['sponge', 'glue', 'gyro', 'ice', 'jelly', 'heavy_iron', 'spring'];
+  const WILD_SPECIAL_IDS = RESCUE_IDS.concat(CLASSIC_PLAY_IDS, THRILL_IDS);
+
+  const WILD_WEIGHTS_EARLY = [
     { id: 'normal', weight: 0.35 },
     ...RESCUE_IDS.map((id) => ({ id, weight: 0.30 / RESCUE_IDS.length })),
     ...CHALLENGE_IDS.map((id) => ({ id, weight: 0.30 / CHALLENGE_IDS.length })),
     { id: 'chameleon', weight: 0.05 }
   ];
 
-  // 防连坑随机抽牌：
-  // 1) 迷你骰之后严禁紧跟重铁骰或巨无霸骰
-  // 2) 严禁连续 3 颗都刷出挑战/博弈类骰子
-  function pickWildDiceType(history = []) {
+  const WILD_WEIGHTS = [
+    { id: 'normal', weight: 0.30 },
+    ...RESCUE_IDS.map((id) => ({ id, weight: 0.25 / RESCUE_IDS.length })),
+    ...CLASSIC_PLAY_IDS.map((id) => ({ id, weight: 0.25 / CLASSIC_PLAY_IDS.length })),
+    ...THRILL_IDS.map((id) => ({ id, weight: 0.20 / THRILL_IDS.length }))
+  ];
+
+  // 严格防连坑随机抽牌：
+  // 1) 第 1~3 层不刷高能刺激类
+  // 2) 严禁连续两颗高能刺激类
+  // 3) 拆弹骰后严禁冰块/重铁；玻璃/迷你/沙漏后严禁重铁/巨无霸
+  // 4) 严禁连续 3 颗挑战/博弈类
+  function pickWildDiceType(history = [], nextLayer = 4) {
     const hist = Array.isArray(history) ? history : [];
+    const layer = Math.max(1, Number(nextLayer) || (hist.length + 1));
+    const pool = layer <= 3 ? WILD_WEIGHTS_EARLY : WILD_WEIGHTS;
+
     const last1 = hist.length >= 1 ? hist[hist.length - 1] : null;
     const last2 = hist.length >= 2 ? hist[hist.length - 2] : null;
-    const blockHeavyAfterMini = last1 === 'mini';
+
+    const blockThrillStreak = last1 && THRILL_IDS.includes(last1);
+    const blockAfterBomb = last1 === 'bomb';
+    const blockHeavyAfterFragileOrSmall = last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
     const blockChallengeStreak = last1 && last2 && CHALLENGE_IDS.includes(last1) && CHALLENGE_IDS.includes(last2);
 
-    const candidates = WILD_WEIGHTS.filter((item) => {
-      if (blockHeavyAfterMini && (item.id === 'heavy_iron' || item.id === 'jumbo')) return false;
+    const candidates = pool.filter((item) => {
+      if (blockThrillStreak && THRILL_IDS.includes(item.id)) return false;
+      if (blockAfterBomb && (item.id === 'ice' || item.id === 'heavy_iron')) return false;
+      if (blockHeavyAfterFragileOrSmall && (item.id === 'heavy_iron' || item.id === 'jumbo')) return false;
       if (blockChallengeStreak && CHALLENGE_IDS.includes(item.id)) return false;
       return true;
     });
@@ -727,6 +984,10 @@
       if (r <= 0) return candidates[i].id;
     }
     return candidates[candidates.length - 1].id;
+  }
+
+  function pickMysteryTarget() {
+    return MYSTERY_POOL[Math.floor(Math.random() * MYSTERY_POOL.length)];
   }
 
   let activeNextType = 'normal';
@@ -778,7 +1039,9 @@
     presets: DICE_PRESETS,
     wildWeights: WILD_WEIGHTS,
     wildSpecialIds: WILD_SPECIAL_IDS,
+    mysteryPool: MYSTERY_POOL,
     pickWildDiceType,
+    pickMysteryTarget,
     getDiceConfig,
     registerDiceConfig,
     setNextDiceType,

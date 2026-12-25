@@ -247,25 +247,44 @@ function computeTowerTopCenter(snapshot) {
 }
 
 // 【百变危楼】权重：普通骰 50%，8 种特殊骰各 6.25%
-// 【百变危楼】14 种骰子权重与防连坑：普通 35%、救场 5 种共 30%、挑战 7 种共 30%、预警 5%
+// 【百变危楼】19 种骰子分层解锁与防连坑：
+// 第 1~3 层：基础温和池；第 4 层起：普通 30%｜救场 25%｜经典博弈 25%｜高能刺激 20%
 const WILD_RESCUE_IDS = ['glue', 'sponge', 'gyro', 'jumbo', 'lava'];
 const WILD_CHALLENGE_IDS = ['ice', 'heavy_iron', 'jelly', 'magnet', 'spring', 'eccentric', 'mini'];
-const WILD_WEIGHTS = [
+const WILD_CLASSIC_PLAY_IDS = ['ice', 'heavy_iron', 'jelly', 'magnet', 'spring', 'eccentric', 'mini', 'chameleon'];
+const WILD_THRILL_IDS = ['bomb', 'mystery', 'hourglass', 'motor', 'glass'];
+
+const WILD_WEIGHTS_EARLY = [
   { id: 'normal', weight: 0.35 },
   ...WILD_RESCUE_IDS.map((id) => ({ id, weight: 0.30 / WILD_RESCUE_IDS.length })),
   ...WILD_CHALLENGE_IDS.map((id) => ({ id, weight: 0.30 / WILD_CHALLENGE_IDS.length })),
   { id: 'chameleon', weight: 0.05 }
 ];
 
-function pickWildDiceConfigId(history = []) {
+const WILD_WEIGHTS = [
+  { id: 'normal', weight: 0.30 },
+  ...WILD_RESCUE_IDS.map((id) => ({ id, weight: 0.25 / WILD_RESCUE_IDS.length })),
+  ...WILD_CLASSIC_PLAY_IDS.map((id) => ({ id, weight: 0.25 / WILD_CLASSIC_PLAY_IDS.length })),
+  ...WILD_THRILL_IDS.map((id) => ({ id, weight: 0.20 / WILD_THRILL_IDS.length }))
+];
+
+function pickWildDiceConfigId(history = [], nextLayer = 4) {
   const hist = Array.isArray(history) ? history : [];
+  const layer = Math.max(1, Number(nextLayer) || (hist.length + 1));
+  const pool = layer <= 3 ? WILD_WEIGHTS_EARLY : WILD_WEIGHTS;
+
   const last1 = hist.length >= 1 ? hist[hist.length - 1] : null;
   const last2 = hist.length >= 2 ? hist[hist.length - 2] : null;
-  const blockHeavyAfterMini = last1 === 'mini';
+
+  const blockThrillStreak = last1 && WILD_THRILL_IDS.includes(last1);
+  const blockAfterBomb = last1 === 'bomb';
+  const blockHeavyAfterFragileOrSmall = last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
   const blockChallengeStreak = last1 && last2 && WILD_CHALLENGE_IDS.includes(last1) && WILD_CHALLENGE_IDS.includes(last2);
 
-  const candidates = WILD_WEIGHTS.filter((item) => {
-    if (blockHeavyAfterMini && (item.id === 'heavy_iron' || item.id === 'jumbo')) return false;
+  const candidates = pool.filter((item) => {
+    if (blockThrillStreak && WILD_THRILL_IDS.includes(item.id)) return false;
+    if (blockAfterBomb && (item.id === 'ice' || item.id === 'heavy_iron')) return false;
+    if (blockHeavyAfterFragileOrSmall && (item.id === 'heavy_iron' || item.id === 'jumbo')) return false;
     if (blockChallengeStreak && WILD_CHALLENGE_IDS.includes(item.id)) return false;
     return true;
   });
@@ -290,12 +309,13 @@ function createHoverSpec(match, gameMode = 'classic') {
   let configId = 'normal';
   if (gameMode === 'wild') {
     const last1 = match.wildHistory.length ? match.wildHistory[match.wildHistory.length - 1] : null;
-    if (match.forceNextConfigId && !(last1 === 'mini' && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
+    const forbidForcedIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
+    if (match.forceNextConfigId && !(forbidForcedIron && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
       configId = match.forceNextConfigId;
       match.forceNextConfigId = '';
     } else {
       match.forceNextConfigId = '';
-      configId = pickWildDiceConfigId(match.wildHistory);
+      configId = pickWildDiceConfigId(match.wildHistory, level);
     }
     match.wildHistory.push(configId);
   } else {
@@ -814,6 +834,23 @@ io.on('connection', (socket) => {
     socket.to(room.code).emit('lava_cooled', {
       turnSeq: m.turnSeq,
       id: Number(payload.id) || 0,
+      pos: Array.isArray(payload.pos) ? payload.pos.slice(0, 3).map((v) => Number(v) || 0) : null
+    });
+  });
+
+  socket.on('special_die_event', (payload = {}) => {
+    const user = socketToUser.get(socket.id);
+    if (!user) return;
+    const room = rooms.get(tokenToRoom.get(user.token));
+    if (!room || !room.match) return;
+    const m = room.match;
+    if (m.activeToken !== user.token || m.turnSeq !== payload.turnSeq) return;
+    socket.to(room.code).emit('special_die_event', {
+      turnSeq: m.turnSeq,
+      kind: sanitizeText(payload.kind || '', 24),
+      id: Number(payload.id) || 0,
+      newCfgId: sanitizeText(payload.newCfgId || '', 20),
+      scale: Number(payload.scale) || 1,
       pos: Array.isArray(payload.pos) ? payload.pos.slice(0, 3).map((v) => Number(v) || 0) : null
     });
   });

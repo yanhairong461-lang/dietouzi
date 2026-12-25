@@ -523,6 +523,164 @@
       src2.stop(now + dur + 0.05);
     }
 
+    // 拆弹倒计时“滴滴”音效
+    bombBeep(urgent = false) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(urgent ? 1560 : 1180, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime((urgent ? 0.075 : 0.05) * this.voiceDuck, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (urgent ? 0.07 : 0.09));
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    // 拆弹成功欢呼音效
+    bombDefuseSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [587.33, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const t = now + idx * 0.055;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.07 * this.voiceDuck, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.26);
+      });
+    }
+
+    // 拆弹超时爆炸冲击波音效
+    bombExplodeSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this._noiseBurst(ctx, now, 0.55, 'lowpass', 420, 0.9, 0.34 * this.voiceDuck);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+      g.gain.setValueAtTime(0.24 * this.voiceDuck, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.52);
+    }
+
+    // 盲盒揭晓“砰”礼花音效
+    mysteryRevealSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this._noiseBurst(ctx, now, 0.09, 'bandpass', 1800, 1.2, 0.16 * this.voiceDuck);
+      [523.25, 783.99, 1046.5].forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const t = now + 0.02 + i * 0.045;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.06 * this.voiceDuck, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.2);
+      });
+    }
+
+    // 沙漏流动微声
+    sandTickSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      this._noiseBurst(ctx, ctx.currentTime, 0.045, 'highpass', 3600, 1.0, 0.032 * this.voiceDuck);
+    }
+
+    // 马达低沉“嗡嗡”音效（持续 2.5s）
+    motorBuzzSound(durationMs = 2500) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const dur = Math.max(0.5, (durationMs || 2500) / 1000);
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(86, now);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(22, now);
+      lfoG.gain.setValueAtTime(10, now);
+      lfo.connect(lfoG);
+      lfoG.connect(osc.frequency);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(260, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.065 * this.voiceDuck, now + 0.12);
+      g.gain.setValueAtTime(0.058 * this.voiceDuck, now + dur - 0.2);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + dur + 0.04);
+      lfo.stop(now + dur + 0.04);
+    }
+
+    // 脆弱玻璃裂纹“咔嚓”声
+    glassCrackSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this._noiseBurst(ctx, now, 0.08, 'highpass', 3200, 2.2, 0.16 * this.voiceDuck);
+      this._noiseBurst(ctx, now + 0.03, 0.06, 'bandpass', 5400, 3.0, 0.12 * this.voiceDuck);
+    }
+
+    // 脆弱玻璃碎裂塌方声
+    glassShatterSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this._noiseBurst(ctx, now, 0.28, 'highpass', 2800, 1.5, 0.22 * this.voiceDuck);
+      [2800, 3600, 4400, 5200, 6100].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const t = now + idx * 0.032 + Math.random() * 0.015;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f + Math.random() * 400, t);
+        g.gain.setValueAtTime(0.045 * this.voiceDuck, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.14);
+      });
+    }
+
     // 熔岩石化冷却音效：清脆“滋——”白烟蒸汽声
     lavaCoolSound() {
       if (this.muted) return;

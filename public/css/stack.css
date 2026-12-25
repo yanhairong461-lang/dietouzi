@@ -1674,6 +1674,63 @@ button.room-pill:active {
   color: #ffedd5;
 }
 
+.material-pill.mat-bomb {
+  border-color: rgba(248, 113, 113, 0.95);
+  color: #fee2e2;
+  box-shadow: var(--glass-highlight), 0 0 14px rgba(239, 68, 68, 0.32), 0 6px 20px rgba(0, 0, 0, 0.38);
+}
+
+.material-pill.mat-mystery {
+  border-color: rgba(232, 121, 249, 0.95);
+  color: #fae8ff;
+}
+
+.material-pill.mat-hourglass {
+  border-color: rgba(234, 179, 8, 0.92);
+  color: #fef9c3;
+}
+
+.material-pill.mat-motor {
+  border-color: rgba(56, 189, 248, 0.92);
+  color: #e0f2fe;
+}
+
+.material-pill.mat-glass {
+  border-color: rgba(186, 230, 253, 0.92);
+  color: #f0f9ff;
+}
+
+/* ====== 定时拆弹骰顶部倒计时悬浮标 ====== */
+.bomb-countdown-tag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 28;
+  pointer-events: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.88);
+  border: 1.5px solid rgba(252, 165, 165, 0.95);
+  color: #fff1f2;
+  font-size: 14px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.65);
+  white-space: nowrap;
+  transform: translate3d(-50%, -100%, 0);
+  will-change: transform;
+}
+
+.bomb-countdown-tag.is-urgent {
+  background: rgba(220, 38, 38, 0.95);
+  border-color: #fef08a;
+  color: #fef08a;
+  font-size: 16px;
+  box-shadow: 0 0 24px rgba(254, 240, 138, 0.85);
+}
+
 /* ====== 底部固定材质状态栏 ====== */
 .bottom-dock .material-pill {
   margin-bottom: 8px;

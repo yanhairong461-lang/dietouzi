@@ -179,7 +179,7 @@ html, body {
 /* ====== 顶部中央：屏息稳定检测进度条 & 微提示 ====== */
 .top-center-stack {
   position: fixed;
-  top: calc(56px + env(safe-area-inset-top, 0px));
+  top: calc(94px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 21;
@@ -1524,14 +1524,21 @@ button.room-pill:active {
 }
 
 /* ====== 右上角独立悬浮按钮组（模式切换 + 全景预览） ====== */
-.corner-controls-right {
+.sub-hud-row {
   position: fixed;
   top: calc(54px + env(safe-area-inset-top, 0px));
+  left: 14px;
   right: 14px;
   z-index: 22;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.sub-hud-row > * {
+  pointer-events: auto;
 }
 
 .btn-mode-toggle,
@@ -1620,4 +1627,76 @@ button.room-pill:active {
   border-color: rgba(242, 210, 120, 0.95);
   color: #fff0be;
   box-shadow: var(--glass-highlight), 0 0 14px rgba(240, 200, 105, 0.28), 0 6px 20px rgba(0, 0, 0, 0.38);
+}
+
+/* ====== 底部固定材质状态栏 ====== */
+.bottom-dock .material-pill {
+  margin-bottom: 8px;
+  font-size: 12px;
+  max-width: min(94vw, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.material-pill.mat-normal {
+  border-color: rgba(236, 211, 156, 0.55);
+}
+
+.material-pill.hidden {
+  display: none;
+}
+
+/* ====== 战绩结算卡（紧凑居中，微信防误下拉） ====== */
+.victory-backdrop {
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.victory-card.result-compact {
+  max-width: 310px;
+  padding: 16px;
+  gap: 9px;
+  touch-action: manipulation;
+}
+
+.victory-card.result-compact .victory-emblem {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+}
+
+.victory-card.result-compact .victory-title {
+  font-size: 24px;
+}
+
+.victory-card.result-compact .summary-stats {
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 7px;
+}
+
+.victory-card.result-compact .sum-chip {
+  padding: 8px 4px;
+}
+
+.culprit-chip {
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: rgba(235, 100, 61, 0.16);
+  border: 1px solid rgba(235, 120, 80, 0.62);
+  color: #ffd2c2;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.sum-v-text {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.victory-card.result-compact .victory-primary-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }

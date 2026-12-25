@@ -42,7 +42,7 @@
     </header>
 
     <!-- 右上角独立悬浮按钮组：「经典模式 ⇄ 百变危楼」+「全景预览」（不遮挡主操作区） -->
-    <div class="corner-controls-right">
+    <div class="sub-hud-row">
       <button id="btn-mode-toggle" class="btn-mode-toggle" type="button" title="切换游戏模式：经典模式 / 百变危楼">🎲 经典模式</button>
       <button id="btn-overview-toggle" class="btn-overview-toggle" type="button" aria-pressed="false" title="切换全景预览视角 (快捷键 V)">🔭 全景</button>
     </div>
@@ -64,9 +64,6 @@
         <span id="voice-wave-name" class="voice-wave-name"></span>
       </div>
 
-      <!-- 百变危楼：当前骰子材质小提示条 -->
-      <div id="material-pill" class="material-pill hidden" aria-live="polite"></div>
-
       <!-- 1.5s 屏息稳定进度胶囊 -->
       <div id="breath-pill" class="breath-pill hidden" aria-live="polite">
         <div class="breath-top">
@@ -83,6 +80,9 @@
 
     <!-- 底部超紧凑控制坞 -->
     <footer class="bottom-dock">
+      <!-- 底部固定材质状态栏（普通/全景视角均可见） -->
+      <div id="material-pill" class="material-pill hidden" aria-live="polite"></div>
+
       <!-- 已稳固层数朝上点数迷你白陶骰条 -->
       <div id="dice-result-strip" class="dice-result-strip is-hidden">
         <span class="strip-label">已叠</span>
@@ -224,7 +224,7 @@
     <!-- 倒塌结算弹窗（同系列深蓝丝绒 + 香槟金箔粒子） -->
     <div id="gameover-modal" class="victory-backdrop hidden" role="dialog" aria-label="本局结算">
       <canvas id="victory-fx-canvas" class="victory-fx-canvas" aria-hidden="true"></canvas>
-      <div class="victory-card scrollable-sheet">
+      <div class="victory-card result-compact scrollable-sheet">
         <div class="victory-glow" aria-hidden="true"></div>
         <div class="victory-emblem">
           <img class="victory-logo" src="assets/logo.png" alt="来一局" />
@@ -232,10 +232,15 @@
         <div id="gameover-title" class="victory-title">骰塔倒塌</div>
         <div id="gameover-sub" class="victory-sub">本局稳住 0 层</div>
         <div id="gameover-reason" class="victory-verdict">重心失衡</div>
+        <div id="gameover-culprit" class="culprit-chip">翻车元凶：—</div>
 
         <div class="summary-stats">
           <div class="sum-chip">
-            <span class="sum-k">本局层数</span>
+            <span class="sum-k">本局模式</span>
+            <span class="sum-v sum-v-text" id="sum-mode">经典模式</span>
+          </div>
+          <div class="sum-chip">
+            <span class="sum-k">最终层数</span>
             <span class="sum-v" id="sum-layers">0</span>
           </div>
           <div class="sum-chip">

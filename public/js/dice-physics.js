@@ -114,6 +114,12 @@
     return bestVal;
   }
 
+  // 角阻尼上限压低（<=0.05），确保重心越界时能真实倾倒；所有骰子永远是 Dynamic 刚体、永不休眠、无任何粘合约束
+  function lowAngDamp(cfg) {
+    const v = cfg && cfg.angularDamping != null ? cfg.angularDamping : 0.05;
+    return Math.max(0.02, Math.min(0.05, v));
+  }
+
   class DiceStackPhysics {
     constructor(options = {}) {
       this.RAPIER = options.RAPIER || window.RAPIER;
@@ -209,9 +215,9 @@
         .setTranslation(pos.x, pos.y, pos.z)
         .setRotation(finalQuat)
         .setLinearDamping(cfg.linearDamping != null ? cfg.linearDamping : 0.04)
-        .setAngularDamping(cfg.angularDamping != null ? cfg.angularDamping : 0.09)
+        .setAngularDamping(lowAngDamp(cfg))
         .setCcdEnabled(true)
-        .setCanSleep(true);
+        .setCanSleep(false);
 
       const body = this.world.createRigidBody(bodyDesc);
 
@@ -359,9 +365,9 @@
           .setTranslation(p[0], p[1], p[2])
           .setRotation(q)
           .setLinearDamping(cfg.linearDamping != null ? cfg.linearDamping : 0.04)
-          .setAngularDamping(cfg.angularDamping != null ? cfg.angularDamping : 0.09)
+          .setAngularDamping(lowAngDamp(cfg))
           .setCcdEnabled(true)
-          .setCanSleep(true);
+          .setCanSleep(false);
         const body = this.world.createRigidBody(bodyDesc);
 
         const r = Math.max(0.06, Math.min(DIE_HALF * 0.45, cfg.bevelRadius || 0.165));

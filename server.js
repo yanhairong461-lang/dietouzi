@@ -771,7 +771,10 @@ io.on('connection', (socket) => {
       pitchMul: Number(payload.pitchMul) || 1,
       gainMul: Number(payload.gainMul) || 1,
       timbre: sanitizeText(payload.timbre || 'normal', 20),
-      pairKey: sanitizeText(payload.pairKey, 32)
+      pairKey: sanitizeText(payload.pairKey, 32),
+      fxId: Number(payload.fxId) || 0,
+      fxCfg: sanitizeText(payload.fxCfg || '', 20),
+      fxPos: Array.isArray(payload.fxPos) ? payload.fxPos.slice(0, 3).map((v) => Number(v) || 0) : null
     });
   });
 
@@ -857,6 +860,8 @@ io.on('connection', (socket) => {
       winnerToken: winnerSeat ? winnerSeat.token : '',
       winnerName: winnerSeat ? winnerSeat.name : '',
       reason,
+      gameMode: room.gameMode === 'wild' ? 'wild' : 'classic',
+      culpritId: sanitizeText(payload.culpritId || 'normal', 20),
       layers: m.stackedValues.length,
       bestLayers: room.bestLayers || 0,
       stackedValues: m.stackedValues.slice(),

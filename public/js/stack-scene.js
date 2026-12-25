@@ -1399,6 +1399,199 @@
       }
     }
 
+    /* ====== 轻量级材质落地特效 / 相机震动 / 危楼预警 ====== */
+    _initFx() {
+      const THREE = window.THREE;
+      this._fxInit = true;
+      const N = 140;
+      this.fxMax = N;
+      this.fxPos = new Float32Array(N * 3);
+      this.fxCol = new Float32Array(N * 3);
+      this.fxVel = new Float32Array(N * 3);
+      this.fxLife = new Float32Array(N);
+      this.fxMaxLife = new Float32Array(N).fill(1);
+      this.fxGrav = new Float32Array(N);
+      this.fxCursor = 0;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(this.fxPos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(this.fxCol, 3));
+      const mat = new THREE.PointsMaterial({
+        size: 0.12,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: true
+      });
+      this.fxPoints = new THREE.Points(geo, mat);
+      this.fxPoints.frustumCulled = false;
+      this.scene.add(this.fxPoints);
+      this.shakeAmp = 0;
+
+      this.dangerMat = new THREE.MeshBasicMaterial({
+        color: 0xff2a1a,
+        transparent: true,
+        opacity: 0,
+        side: THREE.BackSide,
+        depthWrite: false
+      });
+      this.dangerMesh = new THREE.Mesh(this.dieGeom, this.dangerMat);
+      this.dangerMesh.scale.setScalar(1.07);
+      this.dangerMesh.visible = false;
+      this.dangerMesh.renderOrder = 3;
+      this.scene.add(this.dangerMesh);
+      this._dangerLevel = 0;
+      this._creakCd = 0;
+      this.onCreak = this.onCreak || null;
+    }
+
+    _emitFx(x, y, z, count, o) {
+      if (!this._fxInit) this._initFx();
+      for (let n = 0; n < count; n++) {
+        const i = this.fxCursor;
+        this.fxCursor = (this.fxCursor + 1) % this.fxMax;
+        const a = Math.random() * Math.PI * 2;
+        const sp = o.speed * (0.45 + Math.random() * 0.75);
+        this.fxPos[i * 3] = x + (Math.random() - 0.5) * 0.3;
+        this.fxPos[i * 3 + 1] = y;
+        this.fxPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.3;
+        this.fxVel[i * 3] = Math.cos(a) * sp;
+        this.fxVel[i * 3 + 1] = o.up * (0.5 + Math.random() * 0.7);
+        this.fxVel[i * 3 + 2] = Math.sin(a) * sp;
+        this.fxCol[i * 3] = o.color[0];
+        this.fxCol[i * 3 + 1] = o.color[1];
+        this.fxCol[i * 3 + 2] = o.color[2];
+        this.fxLife[i] = this.fxMaxLife[i] = o.life * (0.75 + Math.random() * 0.5);
+        this.fxGrav[i] = o.grav;
+      }
+    }
+
+    // 按材质触发落地反馈（粒子数量刻意很少，避免手机发烫）
+    spawnLandingFx(cfgId, pos, strength = 1) {
+      if (!pos) return;
+      const s = Math.max(0.5, Math.min(2.2, strength));
+      const y = Math.max(0.05, pos.y - DIE_HALF * 0.85);
+      if (cfgId === 'ice') {
+        this._emitFx(pos.x, y, pos.z, 9, { color: [0.62, 0.88, 1.0], speed: 1.5 * s, up: 1.5, life: 0.55, grav: 5.5 });
+      } else if (cfgId === 'heavy_iron') {
+        if (!this._fxInit) this._initFx();
+        this.shakeAmp = Math.max(this.shakeAmp, Math.min(0.085, 0.03 + 0.02 * s));
+        this._emitFx(pos.x, y, pos.z, 8, { color: [1.0, 0.56, 0.18], speed: 2.2 * s, up: 1.3, life: 0.42, grav: 7 });
+      } else if (cfgId === 'jelly') {
+        // Q 弹形变由 triggerSquash 负责
+      }
+    }
+
+    spawnGlueSparkles(pos) {
+      if (!pos) return;
+      this._emitFx(pos.x, pos.y + 0.1, pos.z, 10, { color: [1.0, 0.82, 0.36], speed: 0.8, up: 0.9, life: 0.95, grav: -0.35 });
+    }
+
+    triggerSquash(id, strength = 1) {
+      const node = this.dynamicMeshes.find((n) => n.id === Number(id));
+      if (!node) return;
+      node.sq = { t: 0, amp: Math.max(0.12, Math.min(0.32, 0.14 * strength + 0.06)) };
+    }
+
+    _updateFx(dt) {
+      if (!this._fxInit) this._initFx();
+      const THREE = window.THREE;
+
+      // 粒子
+      let any = false;
+      for (let i = 0; i < this.fxMax; i++) {
+        if (this.fxLife[i] <= 0) continue;
+        any = true;
+        this.fxLife[i] -= dt;
+        if (this.fxLife[i] <= 0) {
+          this.fxCol[i * 3] = this.fxCol[i * 3 + 1] = this.fxCol[i * 3 + 2] = 0;
+          continue;
+        }
+        this.fxVel[i * 3 + 1] -= this.fxGrav[i] * dt;
+        this.fxPos[i * 3] += this.fxVel[i * 3] * dt;
+        this.fxPos[i * 3 + 1] = Math.max(0.02, this.fxPos[i * 3 + 1] + this.fxVel[i * 3 + 1] * dt);
+        this.fxPos[i * 3 + 2] += this.fxVel[i * 3 + 2] * dt;
+        const f = this.fxLife[i] / this.fxMaxLife[i];
+        const base = this.fxCol;
+        base[i * 3] *= 1 - dt * 1.4 * (1 - f);
+        base[i * 3 + 1] *= 1 - dt * 1.4 * (1 - f);
+        base[i * 3 + 2] *= 1 - dt * 1.4 * (1 - f);
+      }
+      if (any) {
+        this.fxPoints.geometry.attributes.position.needsUpdate = true;
+        this.fxPoints.geometry.attributes.color.needsUpdate = true;
+      }
+
+      // 果冻 Q 弹挤压拉伸
+      for (let i = 0; i < this.dynamicMeshes.length; i++) {
+        const node = this.dynamicMeshes[i];
+        if (!node.sq) continue;
+        node.sq.t += dt;
+        if (node.sq.t > 0.7) {
+          node.mesh.scale.set(1, 1, 1);
+          node.sq = null;
+          continue;
+        }
+        const s = node.sq.amp * Math.exp(-7 * node.sq.t) * Math.cos(24 * node.sq.t);
+        node.mesh.scale.set(1 + s * 0.6, 1 - s, 1 + s * 0.6);
+      }
+
+      // 危楼重心预警：给晃动最剧烈且倾斜明显的骰子加红色边缘泛光
+      this._creakCd = Math.max(0, this._creakCd - dt);
+      let best = null;
+      let bestScore = 0;
+      let bestTilt = 0;
+      const ax = this._tmpAxis || (this._tmpAxis = new THREE.Vector3());
+      for (let i = 0; i < this.dynamicMeshes.length; i++) {
+        const node = this.dynamicMeshes[i];
+        const m = node.mesh;
+        let rate = 0;
+        if (node._pq && dt > 0.0001) {
+          rate = node._pq.angleTo(m.quaternion) / dt;
+          const lin = node._pp.distanceTo(m.position) / dt;
+          rate = rate + lin * 0.6;
+        } else {
+          node._pq = new THREE.Quaternion();
+          node._pp = new THREE.Vector3();
+        }
+        node._pq.copy(m.quaternion);
+        node._pp.copy(m.position);
+
+        let maxUp = 0;
+        for (let k = 0; k < 3; k++) {
+          ax.set(k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0).applyQuaternion(m.quaternion);
+          if (Math.abs(ax.y) > maxUp) maxUp = Math.abs(ax.y);
+        }
+        const tilt = (Math.acos(Math.min(1, maxUp)) * 180) / Math.PI;
+        if (tilt >= 18 && rate + tilt * 0.01 > bestScore) {
+          bestScore = rate + tilt * 0.01;
+          best = node;
+          bestTilt = tilt;
+        }
+      }
+      let target = 0;
+      if (best) {
+        const tiltK = Math.max(0, Math.min(1, (bestTilt - 18) / 18));
+        const moveK = Math.max(0, Math.min(1, bestScore / 1.2));
+        target = tiltK * (0.4 + 0.6 * moveK);
+        this.dangerMesh.position.copy(best.mesh.position);
+        this.dangerMesh.quaternion.copy(best.mesh.quaternion);
+        this.dangerMesh.scale.copy(best.mesh.scale).multiplyScalar(1.07);
+        if (target > 0.35 && moveK > 0.2 && this._creakCd <= 0) {
+          this._creakCd = 0.85;
+          if (typeof this.onCreak === 'function') this.onCreak(target);
+        }
+      }
+      this._dangerLevel += (target - this._dangerLevel) * (1 - Math.exp(-8 * dt));
+      if (this._dangerLevel > 0.04) {
+        this.dangerMesh.visible = true;
+        this.dangerMat.opacity = (0.10 + 0.30 * this._dangerLevel) * (0.78 + 0.22 * Math.sin(this.time * 15));
+      } else {
+        this.dangerMesh.visible = false;
+      }
+    }
+
     getCurrentTremorAmplitude() {
       // 随叠放层数升高，手抖幅度微微增大
       return Math.min(0.115, 0.0085 + Math.max(0, this.hoverLevel - 1) * 0.0095);
@@ -1500,8 +1693,16 @@
       const cy = Math.max(0.45, this.camLookY + Math.sin(this.orbitPitch) * this.orbitDist);
       const cz = Math.cos(this.orbitYaw) * horiz;
 
-      this.camera.position.set(cx, cy, cz);
+      let shx = 0, shy = 0, shz = 0;
+      if (this.shakeAmp > 0.0008) {
+        shx = (Math.random() - 0.5) * this.shakeAmp;
+        shy = (Math.random() - 0.5) * this.shakeAmp;
+        shz = (Math.random() - 0.5) * this.shakeAmp;
+        this.shakeAmp *= Math.exp(-9 * dt);
+      }
+      this.camera.position.set(cx + shx, cy + shy, cz + shz);
       this.camera.lookAt(0, this.camLookY, 0);
+      this._updateFx(dt);
 
       // 主光与阴影正交框跟随塔高平滑上移，保证高塔顶部与底座阴影始终清晰锐利
       const focusY = Math.max(0, this.camLookY - 0.85);

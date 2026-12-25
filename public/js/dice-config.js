@@ -185,7 +185,7 @@
       badge: '稳',
       desc: '流光金色 · 超高摩擦稳固救场',
       mass: 1.05,
-      friction: 1.65,
+      friction: 1.1,
       frictionCombineRule: 'max',
       restitution: 0.02,
       restitutionCombineRule: 'min',

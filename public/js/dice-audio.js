@@ -359,6 +359,36 @@
       osc.stop(now + 0.095);
     }
 
+    // 危楼预警：轻微木质受力「咯吱」声（intensity 0~1）
+    creak(intensity = 0.5) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const k = Math.max(0.2, Math.min(1, intensity));
+      const dur = 0.2 + 0.1 * k;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const f0 = 150 + Math.random() * 60;
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.linearRampToValueAtTime(f0 * 0.74, now + dur * 0.5);
+      osc.frequency.linearRampToValueAtTime(f0 * 0.9, now + dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.Q.value = 5;
+      lp.frequency.setValueAtTime(520, now);
+      lp.frequency.linearRampToValueAtTime(300, now + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.045 * k * this.voiceDuck, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.03);
+    }
+
     // 侧风彩蛋音效：柔和带通扫频风声
     windSound() {
       if (this.muted) return;

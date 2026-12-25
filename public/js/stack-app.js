@@ -251,22 +251,34 @@
       !$('quick-chat-popover').classList.contains('hidden');
   }
 
+  const MATERIAL_BRIEF = {
+    normal: '普通骰-标准手感',
+    ice: '冰块骰-极易滑动',
+    heavy_iron: '重铁骰-超重压塌',
+    jelly: '果冻骰-高弹震动',
+    glue: '胶水骰-高摩救场'
+  };
+  const CULPRIT_TEXT = {
+    normal: '被普通骰压塌',
+    ice: '被冰块骰滑塌',
+    heavy_iron: '被重铁骰压塌',
+    jelly: '被果冻骰弹塌',
+    glue: '被胶水骰拖塌'
+  };
+
   function updateMaterialPill(cfg) {
-    const pill = $('material-pill');
+    const pill = material-pill;
     if (!pill) return;
-    if (state.gameMode !== 'wild' || !cfg || state.phase === 'WAITING_ROOM') {
-      pill.classList.add('hidden');
+    if (!cfg || state.phase === 'WAITING_ROOM') {
       pill.className = 'material-pill hidden';
       return;
     }
     const id = cfg.id || 'normal';
     const icon = cfg.icon || '🎲';
-    const name = cfg.shortName || cfg.name || '普通骰';
-    const desc = cfg.desc || '';
-    pill.className = `material-pill mat-${id}`;
-    pill.innerHTML = `<span>${escapeHtml(icon)} ${escapeHtml(name)}</span>${desc ? `<span class="mat-desc">· ${escapeHtml(desc)}</span>` : ''}`;
+    const text = MATERIAL_BRIEF[id] || (cfg.shortName || cfg.name || '普通骰');
+    pill.className = 'material-pill mat-' + id;
+    pill.textContent = icon + ' ' + text;
   }
-
   function updateModeToggleUI() {
     const btn = $('btn-mode-toggle');
     if (!btn) return;
@@ -318,6 +330,16 @@
     const next = !!enabled;
     if (state.isOverview === next) return;
     state.isOverview = next;
+    if (state.overviewHintTimer) { clearTimeout(state.overviewHintTimer); state.overviewHintTimer = null; }
+    state.overviewHintFaded = false;
+    if (next) {
+      state.overviewHintTimer = setTimeout(() => {
+        state.overviewHintTimer = null;
+        state.overviewHintFaded = true;
+        const h = aim-hint-pill;
+        if (h && state.isOverview) h.classList.add('is-faded');
+      }, 2500);
+    }
     if (scene3d) {
       scene3d.setOverviewMode(next, physics ? physics.getTowerTopY() : 0);
     }
@@ -382,7 +404,7 @@
     if (hint) {
       if (state.isOverview) {
         hint.textContent = '🔭 全景预览：左键/单指 360° 旋转 · 滚轮/双指缩放';
-        hint.classList.remove('is-faded');
+        hint.classList.toggle('is-faded', !!state.overviewHintFaded);
       } else if (isOnline && state.phase === 'WAITING_ROOM') {
         hint.textContent = '点击左上角房间号或右上 📤 分享邀请好友';
         hint.classList.remove('is-faded');
@@ -639,9 +661,31 @@
     updateHudUI();
   }
 
+  function pickCulpritId() {
+    const cur = state.currentDropEntry;
+    if (cur && cur.config) return cur.config.id || 'normal';
+    let best = null;
+    let bestTilt = -1;
+    for (const e of physics.diceEntries) {
+      const t = physics.getTiltAngleDeg(e);
+      if (t > bestTilt) { bestTilt = t; best = e; }
+    }
+    return (best && best.config && best.config.id) || 'normal';
+  }
+
+  function fillResultCard(modeKey, culpritId) {
+    const modeEl = sum-mode;
+    if (modeEl) modeEl.textContent = modeKey === 'wild' ? '百变危楼' : '经典模式';
+    const cEl = gameover-culprit;
+    if (cEl) cEl.textContent = '翻车元凶：' + (CULPRIT_TEXT[culpritId] || CULPRIT_TEXT.normal);
+  }
+
   function triggerCollapse(reason) {
     if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') return;
+    const wasAiming = state.phase === 'AIMING';
+    state.culpritId = pickCulpritId();
     state.phase = 'COLLAPSING';
+    if (wasAiming && scene3d) scene3d.hideHoverAndGetReleasePose();
     state.failReason = reason || '重心失衡 · 骰塔倒塌';
     state.collapseElapsed = 0;
     setBreathUI(false);
@@ -656,7 +700,8 @@
     if (state.mode === 'online' && state.isAuthority && state.socket && state.match) {
       state.socket.emit('tower_collapsed', {
         turnSeq: state.match.turnSeq,
-        reason: state.failReason
+        reason: state.failReason,
+        culpritId: state.culpritId
       });
     } else {
       showToast(state.failReason);
@@ -672,6 +717,7 @@
     $('gameover-reason').textContent = state.failReason;
     $('sum-layers').textContent = String(layers);
     $('sum-best').textContent = String(state.bestLayers);
+    fillResultCard(state.gameMode, state.culpritId);
 
     const listEl = $('gameover-dice-list');
     if (layers > 0) {
@@ -708,6 +754,7 @@
     $('gameover-reason').textContent = result.reason || '重心失衡';
     $('sum-layers').textContent = String(result.layers || 0);
     $('sum-best').textContent = String(result.bestLayers || 0);
+    fillResultCard(result.gameMode || state.gameMode, result.culpritId);
 
     const listEl = $('gameover-dice-list');
     const vals = Array.isArray(result.stackedValues) ? result.stackedValues : [];
@@ -744,6 +791,22 @@
     scene3d.clearDynamicDice();
     window.DiceAudio.tick();
     prepareSoloAim();
+  }
+
+  const fxLastTs = new Map();
+  function playLandingFx(ev, chosen) {
+    if (!chosen || chosen.id === 'normal' || ev.relSpeed < 0.8 || !scene3d) return null;
+    // 优先使用刚落下的那颗特殊骰作为特效主体
+    let entry = ev.entryA && ev.entryA.config === chosen ? ev.entryA : (ev.entryB && ev.entryB.config === chosen ? ev.entryB : ev.entryA);
+    if (!entry || !entry.body) return null;
+    const now = performance.now();
+    if (now - (fxLastTs.get(entry.id) || 0) < 380) return null;
+    fxLastTs.set(entry.id, now);
+    const p = entry.body.translation();
+    const k = Math.min(2, ev.relSpeed / 1.5);
+    scene3d.spawnLandingFx(chosen.id, p, k);
+    if (chosen.id === 'jelly') scene3d.triggerSquash(entry.id, k);
+    return { id: entry.id, cfgId: chosen.id, pos: [p.x, p.y, p.z] };
   }
 
   function checkFailureConditions(dt) {
@@ -801,6 +864,10 @@
       return;
     }
 
+    if (entry.config && entry.config.id === 'glue') {
+      const gp = entry.body.translation();
+      scene3d.spawnGlueSparkles({ x: gp.x, y: gp.y, z: gp.z });
+    }
     state.stackedValues.push(faceVal);
     const layers = state.stackedValues.length;
     // 【百变危楼】单机点数 1/6 彩蛋
@@ -922,10 +989,13 @@
             openSoloGameOverModal();
           }
         }
-      } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0 && (physics.activeShake || physics.activeWind)) {
-        physics.step(dt, { keepAwake: true });
+      } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0) {
+        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景模式）
+        physics.step(dt, { keepAwake: !!(physics.activeShake || physics.activeWind) });
         scene3d.syncPhysicsMeshes();
-        if (state.mode === 'online' && state.socket && state.match && ts - state.lastPhysEmitTs >= 40) {
+        const aimStats = physics.getAllMotionStats();
+        const aimMoving = !!(physics.activeShake || physics.activeWind) || aimStats.maxLin > 0.02 || aimStats.maxAng > 0.05;
+        if (aimMoving && state.mode === 'online' && state.socket && state.match && ts - state.lastPhysEmitTs >= 40) {
           state.lastPhysEmitTs = ts;
           state.socket.emit('physics_snapshot', {
             turnSeq: state.match.turnSeq,
@@ -1181,6 +1251,10 @@
       };
       if (data.type === 'table') window.DiceAudio.tableImpact(data.relSpeed, opts);
       else window.DiceAudio.diceImpact(data.relSpeed, opts);
+      if (data.fxCfg && data.fxPos) {
+        scene3d.spawnLandingFx(data.fxCfg, { x: data.fxPos[0], y: data.fxPos[1], z: data.fxPos[2] }, Math.min(2, (data.relSpeed || 1) / 1.5));
+        if (data.fxCfg === 'jelly') scene3d.triggerSquash(data.fxId, Math.min(2, (data.relSpeed || 1) / 1.5));
+      }
     });
 
     socket.on('turn_timeout_force_drop', (data) => {
@@ -1193,6 +1267,11 @@
 
     socket.on('turn_passed', (data) => {
       window.DiceAudio.revealChime();
+      const snapArr = Array.isArray(data.towerSnapshot) ? data.towerSnapshot : [];
+      const lastDie = snapArr[snapArr.length - 1];
+      if (lastDie && lastDie.configId === 'glue' && lastDie.p) {
+        scene3d.spawnGlueSparkles({ x: lastDie.p[0], y: lastDie.p[1], z: lastDie.p[2] });
+      }
       const tip = data.activeToken === state.token
         ? `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到你！`
         : `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到 ${data.activeName}`;
@@ -1606,6 +1685,7 @@
           };
           if (ev.type === 'table') window.DiceAudio.tableImpact(ev.relSpeed, opts);
           else window.DiceAudio.diceImpact(ev.relSpeed, opts);
+          const fx = playLandingFx(ev, chosen);
 
           // 权威端同步碰撞音效给观战端
           if (state.mode === 'online' && state.isAuthority && state.socket && state.match) {
@@ -1616,7 +1696,10 @@
               pitchMul: opts.pitchMul,
               gainMul: opts.gainMul,
               timbre: opts.timbre,
-              pairKey: opts.pairKey
+              pairKey: opts.pairKey,
+              fxId: fx ? fx.id : 0,
+              fxCfg: fx ? fx.cfgId : '',
+              fxPos: fx ? fx.pos : null
             });
           }
         }
@@ -1647,6 +1730,7 @@
         }
       };
 
+      scene3d.onCreak = (k) => window.DiceAudio.creak(k);
       bindInputs();
       prepareSoloAim();
       setProgress(100);

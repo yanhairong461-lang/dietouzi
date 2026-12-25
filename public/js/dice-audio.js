@@ -27,12 +27,11 @@
       };
       this.voiceRawBuffers = new Map();
       this.voiceDecoded = new Map();
-      this.voiceElements = new Map();
+      this._sharedVoiceAudio = null;
       this.voicePreloadStarted = false;
       this.voiceElementsUnlocked = false;
       this._currentVoiceSource = null;
       this._currentVoiceGain = null;
-      this._currentHtmlAudio = null;
       this._bgmAudio = null;
       this._bgmShouldPlay = false;
       this.isBackgrounded = false;
@@ -243,43 +242,48 @@
       this.wakeFromUserGesture();
     }
 
+    // 使用全局复用的单个 <audio> 实例并在首次触摸时完成静音 play->pause 解锁（100% 适配 iOS 微信）
     _unlockHtmlVoiceElements() {
       if (this.voiceElementsUnlocked || typeof window === 'undefined' || typeof window.Audio !== 'function') return;
-      this.voiceElementsUnlocked = true;
-      Object.keys(this.voiceFiles).forEach((key) => {
-        try {
-          let el = this.voiceElements.get(key);
-          if (!el) {
-            el = new window.Audio(this.voiceFiles[key]);
-            el.preload = 'auto';
-            this.voiceElements.set(key, el);
-          }
-          el.muted = true;
-          const p = el.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              try {
-                el.pause();
-                el.currentTime = 0;
-                el.muted = false;
-              } catch (_) {}
-            }).catch(() => {
+      try {
+        if (!this._sharedVoiceAudio) {
+          this._sharedVoiceAudio = new window.Audio(this.voiceFiles.nice);
+          this._sharedVoiceAudio.preload = 'auto';
+          this._sharedVoiceAudio.setAttribute('playsinline', '');
+          this._sharedVoiceAudio.setAttribute('webkit-playsinline', '');
+        }
+        const el = this._sharedVoiceAudio;
+        el.muted = true;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            try {
+              el.pause();
+              el.currentTime = 0;
               el.muted = false;
-            });
-          } else {
-            el.pause();
-            el.currentTime = 0;
+              this.voiceElementsUnlocked = true;
+            } catch (_) {}
+          }).catch(() => {
             el.muted = false;
-          }
-        } catch (_) {}
-      });
+          });
+        } else {
+          el.pause();
+          el.currentTime = 0;
+          el.muted = false;
+          this.voiceElementsUnlocked = true;
+        }
+      } catch (_) {}
     }
 
     preloadVoices() {
       if (this.voicePreloadStarted || typeof window === 'undefined' || typeof window.fetch !== 'function') return;
       this.voicePreloadStarted = true;
-      Object.keys(this.voiceFiles).forEach((key) => {
+      // 优先预加载首句高频赞美（nice / great / smooth / start），确保首次落骰前已就绪
+      const priority = ['nice', 'great', 'smooth', 'start'];
+      const keys = [...priority, ...Object.keys(this.voiceFiles).filter((k) => !priority.includes(k))];
+      keys.forEach((key) => {
         const url = this.voiceFiles[key];
+        if (!url) return;
         window.fetch(url)
           .then((res) => (res.ok ? res.arrayBuffer() : null))
           .then((ab) => {
@@ -347,19 +351,12 @@
           }
         } catch (_) {}
       }
-      if (this._currentHtmlAudio) {
+      if (this._sharedVoiceAudio) {
         try {
-          this._currentHtmlAudio.pause();
-          this._currentHtmlAudio.currentTime = 0;
+          if (!this._sharedVoiceAudio.paused) this._sharedVoiceAudio.pause();
+          this._sharedVoiceAudio.currentTime = 0;
         } catch (_) {}
-        this._currentHtmlAudio = null;
       }
-      this.voiceElements.forEach((el) => {
-        try {
-          if (!el.paused) el.pause();
-          if (el.currentTime !== 0) el.currentTime = 0;
-        } catch (_) {}
-      });
     }
 
     // 清脆 Web Audio 提示音（与本地英语语音搭配或作兜底）
@@ -424,15 +421,18 @@
 
       if (typeof window !== 'undefined' && typeof window.Audio === 'function') {
         try {
-          let audio = this.voiceElements.get(resolved);
-          if (!audio) {
-            audio = new window.Audio(url);
-            this.voiceElements.set(resolved, audio);
+          if (!this._sharedVoiceAudio) {
+            this._sharedVoiceAudio = new window.Audio();
+            this._sharedVoiceAudio.preload = 'auto';
+          }
+          const audio = this._sharedVoiceAudio;
+          audio.pause();
+          if (!audio.src || !audio.src.endsWith(url)) {
+            audio.src = url;
           }
           audio.muted = false;
           audio.volume = Math.min(1, 0.96 * this.voiceDuck);
           audio.currentTime = 0;
-          this._currentHtmlAudio = audio;
           const p = audio.play();
           if (p && typeof p.catch === 'function') p.catch(() => {});
         } catch (_) {}

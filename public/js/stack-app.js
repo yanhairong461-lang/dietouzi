@@ -198,6 +198,13 @@
     isAuthority: true, // 单机恒为 true；联机仅当前操作玩家为 true
     stackedValues: [],
     bestLayers: loadBest(),
+    sessionBestBaseline: loadBest(),
+    recordCelebrated: false,
+    roundPeakTilt: 0,
+    roundAligned: false,
+    lastBestLineVal: -1,
+    recordBannerTimer: null,
+    stopRecordConfetti: null,
     brokenRecord: false,
     currentDropEntry: null,
     prevDieTopY: 0,
@@ -241,6 +248,223 @@
     const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
     if (scene3d) scene3d.resize();
+  }
+
+  function launchSideConfetti(durationMs = 2500) {
+    if (state.stopRecordConfetti) {
+      state.stopRecordConfetti();
+      state.stopRecordConfetti = null;
+    }
+    const canvas = $('record-fx-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width = window.innerWidth;
+    const h = canvas.height = window.innerHeight;
+    const colors = ['#f7d778', '#ffe9a8', '#ff6b6b', '#4ade80', '#60a5fa', '#f472b6'];
+    const parts = [];
+    const total = 46;
+    for (let i = 0; i < total; i++) {
+      const fromLeft = i % 2 === 0;
+      const angle = fromLeft
+        ? (-0.35 - Math.random() * 0.85)
+        : (-Math.PI + 0.35 + Math.random() * 0.85);
+      const speed = 7 + Math.random() * 7.5;
+      parts.push({
+        x: fromLeft ? -6 : w + 6,
+        y: h * (0.48 + Math.random() * 0.24),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 2.5,
+        w: 5 + Math.random() * 6,
+        h: 3 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 0.26,
+        color: colors[Math.floor(Math.random() * colors.length)]
+      });
+    }
+    let active = true;
+    const t0 = performance.now();
+    const stop = () => {
+      active = false;
+      ctx.clearRect(0, 0, w, h);
+    };
+    state.stopRecordConfetti = stop;
+
+    const tick = (now) => {
+      if (!active) return;
+      const elapsed = now - t0;
+      if (elapsed >= durationMs) {
+        stop();
+        if (state.stopRecordConfetti === stop) state.stopRecordConfetti = null;
+        return;
+      }
+      ctx.clearRect(0, 0, w, h);
+      const fade = elapsed > durationMs * 0.72
+        ? Math.max(0, 1 - (elapsed - durationMs * 0.72) / (durationMs * 0.28))
+        : 1;
+      ctx.globalAlpha = fade;
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        p.vx *= 0.985;
+        p.vy = p.vy * 0.985 + 0.24;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w * 0.5, -p.h * 0.5, p.w, p.h);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function showRecordBanner() {
+    const el = $('record-banner');
+    if (!el) return;
+    if (state.recordBannerTimer) {
+      clearTimeout(state.recordBannerTimer);
+      state.recordBannerTimer = null;
+    }
+    el.classList.add('hidden');
+    void el.offsetWidth;
+    el.classList.remove('hidden');
+    state.recordBannerTimer = setTimeout(() => {
+      state.recordBannerTimer = null;
+      el.classList.add('hidden');
+    }, 2050);
+  }
+
+  function spawnPraiseFloat(label, tier = 'normal') {
+    const layer = $('praise-float-layer');
+    if (!layer || !label) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    let x = w * 0.62;
+    let y = h * 0.36;
+    if (scene3d) {
+      const anc = scene3d.getTowerRightScreenAnchor();
+      if (anc && anc.visible) {
+        x = Math.min(w - 72, Math.max(72, anc.x + 16));
+        y = Math.min(h - 190, Math.max(118, anc.y - 46));
+      }
+    }
+    const el = document.createElement('div');
+    el.className = `praise-float tier-${tier}`;
+    el.textContent = label;
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+    layer.appendChild(el);
+    setTimeout(() => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 1200);
+  }
+
+  function celebrateStackLayer(layers, pos, opts = {}) {
+    const isFirstRecord = state.sessionBestBaseline > 0 && layers > state.sessionBestBaseline && !state.recordCelebrated;
+    if (isFirstRecord) {
+      state.recordCelebrated = true;
+      launchSideConfetti(2500);
+      showRecordBanner();
+      if (scene3d) {
+        scene3d.flashBestLine();
+        if (pos) scene3d.spawnRecordRing(pos);
+      }
+      spawnPraiseFloat('NEW RECORD!', 'record');
+      window.DiceAudio.speakPraise('New record! Fantastic!', { tier: 'record', rate: 1.08 });
+      return;
+    }
+
+    if (state.recordCelebrated && scene3d && pos) {
+      scene3d.spawnRecordSparkles(pos);
+    }
+
+    // 里程碑（5 / 10 / 15 / 20+）
+    if (layers >= 5 && layers % 5 === 0) {
+      const words = ['Awesome!', 'Amazing!', 'Unbelievable!', 'Legend!'];
+      const idx = Math.min(words.length - 1, Math.floor(layers / 5) - 1);
+      const word = words[idx];
+      spawnPraiseFloat(word.toUpperCase(), 'milestone');
+      window.DiceAudio.speakPraise(word, { tier: 'milestone', rate: 1.1 });
+      return;
+    }
+
+    // 惊险救回（本回合塔身剧烈晃动 >= 16° 但最终没倒）
+    if (opts.peakTilt >= 16) {
+      spawnPraiseFloat('SO CLOSE!', 'close');
+      window.DiceAudio.speakPraise('So close!', { tier: 'close', rate: 1.12 });
+      return;
+    }
+
+    // 精准对齐或连续稳叠节奏播报（隔颗/精准触发，不啰嗦）
+    if (layers >= 2 && (opts.aligned || layers % 2 === 1)) {
+      const pool = ['Nice!', 'Great!', 'Smooth!'];
+      const word = pool[Math.floor(Math.random() * pool.length)];
+      spawnPraiseFloat(word.toUpperCase(), 'normal');
+      window.DiceAudio.speakPraise(word, { tier: 'normal', rate: 1.12 });
+      return;
+    }
+
+    window.DiceAudio.revealChime();
+  }
+
+  function updateTowerOverlayTags() {
+    if (!scene3d) return;
+    const isOnline = state.mode === 'online' && state.currentRoom;
+    const layers = state.stackedValues.length;
+    const layerTag = $('tower-layer-tag');
+    if (layerTag) {
+      const showLayer = layers > 0 && state.phase !== 'WAITING_ROOM' && state.phase !== 'LOADING';
+      if (!showLayer) {
+        layerTag.classList.add('hidden');
+      } else {
+        const anc = scene3d.getTowerRightScreenAnchor();
+        if (anc && anc.visible) {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          const lx = Math.min(w - 64, Math.max(12, anc.x + 8));
+          const ly = Math.min(h - 148, Math.max(98, anc.y));
+          layerTag.textContent = `第 ${layers} 层`;
+          layerTag.classList.toggle('is-record', !!state.recordCelebrated);
+          layerTag.style.transform = `translate3d(${Math.round(lx)}px, ${Math.round(ly)}px, 0) translateY(-50%)`;
+          layerTag.classList.remove('hidden');
+        } else {
+          layerTag.classList.add('hidden');
+        }
+      }
+    }
+
+    const bestShow = isOnline
+      ? Math.max(state.sessionBestBaseline || 0, (state.currentRoom && state.currentRoom.bestLayers) || 0)
+      : Math.max(state.sessionBestBaseline || 0, state.bestLayers || 0);
+    // 3D BEST 线固定在本局起始的历史纪录高度（破纪录前清晰可见目标线，破纪录时闪烁）
+    const lineBest = state.sessionBestBaseline > 0 ? state.sessionBestBaseline : bestShow;
+    if (lineBest !== state.lastBestLineVal) {
+      state.lastBestLineVal = lineBest;
+      scene3d.setBestLineHeight(lineBest);
+    }
+
+    const bestTag = $('best-line-tag');
+    if (bestTag) {
+      if (lineBest <= 0 || state.phase === 'WAITING_ROOM' || state.phase === 'LOADING') {
+        bestTag.classList.add('hidden');
+      } else {
+        const bAnc = scene3d.getBestLineRightScreenAnchor();
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        if (bAnc && bAnc.visible && bAnc.y > 96 && bAnc.y < h - 148) {
+          const bx = Math.min(w - 10, Math.max(82, bAnc.x));
+          bestTag.textContent = `BEST ${lineBest}层`;
+          bestTag.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(bAnc.y)}px, 0) translate(-100%, -50%)`;
+          bestTag.classList.remove('hidden');
+        } else {
+          bestTag.classList.add('hidden');
+        }
+      }
+    }
   }
 
   function isOverlayOpen() {
@@ -572,6 +796,11 @@
     $('gameover-modal').classList.add('hidden');
     state.match = matchPayload;
     state.stackedValues = Array.isArray(matchPayload.stackedValues) ? matchPayload.stackedValues.slice() : [];
+    if (state.stackedValues.length === 0) {
+      state.sessionBestBaseline = (state.currentRoom && state.currentRoom.bestLayers) || 0;
+      state.recordCelebrated = false;
+      state.lastBestLineVal = -1;
+    }
     state.pendingResult = null;
     state.serverTimeOffsetMs = (matchPayload.serverNow || Date.now()) - Date.now();
     state.turnDeadlineLocal = matchPayload.turnDeadline
@@ -653,6 +882,11 @@
 
     state.hintUsed = true;
     const pose = scene3d.hideHoverAndGetReleasePose();
+    const tcBefore = physics.getTowerCenterXZ();
+    state.roundPeakTilt = 0;
+    state.roundAligned = physics.diceEntries.length === 0
+      ? Math.hypot(pose.position.x, pose.position.z) <= 0.16
+      : Math.hypot(pose.position.x - tcBefore.x, pose.position.z - tcBefore.z) <= 0.16;
     const specId = state.currentHoverSpec ? state.currentHoverSpec.id : undefined;
     const entry = physics.spawnDroppedDie({ ...pose, id: specId });
     scene3d.addDynamicDieMesh(entry);
@@ -800,6 +1034,11 @@
     }
     $('gameover-modal').classList.add('hidden');
     state.stackedValues = [];
+    state.sessionBestBaseline = state.bestLayers;
+    state.recordCelebrated = false;
+    state.roundPeakTilt = 0;
+    state.roundAligned = false;
+    state.lastBestLineVal = -1;
     state.brokenRecord = false;
     state.failReason = '';
     state.pendingWildWind = null;
@@ -860,6 +1099,7 @@
     }
     const tiltEl = $('diag-tilt');
     if (tiltEl) tiltEl.textContent = `${maxTilt.toFixed(1)}°`;
+    if (maxTilt > state.roundPeakTilt) state.roundPeakTilt = maxTilt;
     return false;
   }
 
@@ -881,9 +1121,9 @@
       return;
     }
 
-    if (entry.config && entry.config.id === 'glue') {
-      const gp = entry.body.translation();
-      scene3d.spawnGlueSparkles({ x: gp.x, y: gp.y, z: gp.z });
+    const settledPos = entry && entry.body ? entry.body.translation() : null;
+    if (entry.config && entry.config.id === 'glue' && settledPos) {
+      scene3d.spawnGlueSparkles({ x: settledPos.x, y: settledPos.y, z: settledPos.z });
     }
     state.stackedValues.push(faceVal);
     const layers = state.stackedValues.length;
@@ -918,7 +1158,11 @@
     } else {
       showToast(`✓ 第 ${layers} 层稳住 · 朝上 ${faceVal} 点`);
     }
-    window.DiceAudio.revealChime();
+    celebrateStackLayer(
+      layers,
+      settledPos ? { x: settledPos.x, y: settledPos.y, z: settledPos.z } : null,
+      { peakTilt: state.roundPeakTilt, aligned: state.roundAligned }
+    );
     prepareSoloAim();
   }
 
@@ -1032,6 +1276,7 @@
     }
 
     scene3d.update(dt);
+    updateTowerOverlayTags();
     requestAnimationFrame(frameLoop);
   }
 
@@ -1283,16 +1528,18 @@
     });
 
     socket.on('turn_passed', (data) => {
-      window.DiceAudio.revealChime();
       const snapArr = Array.isArray(data.towerSnapshot) ? data.towerSnapshot : [];
       const lastDie = snapArr[snapArr.length - 1];
-      if (lastDie && lastDie.configId === 'glue' && lastDie.p) {
-        scene3d.spawnGlueSparkles({ x: lastDie.p[0], y: lastDie.p[1], z: lastDie.p[2] });
+      const lastPos = lastDie && lastDie.p ? { x: lastDie.p[0], y: lastDie.p[1], z: lastDie.p[2] } : null;
+      if (lastDie && lastDie.configId === 'glue' && lastPos) {
+        scene3d.spawnGlueSparkles(lastPos);
       }
+      const newLayers = Array.isArray(data.stackedValues) ? data.stackedValues.length : snapArr.length;
       const tip = data.activeToken === state.token
         ? `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到你！`
         : `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到 ${data.activeName}`;
       applyOnlineMatchTurn(data, tip);
+      celebrateStackLayer(newLayers, lastPos, { peakTilt: state.roundPeakTilt, aligned: state.roundAligned });
     });
 
     socket.on('turn_skipped', (data) => {

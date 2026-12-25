@@ -1568,6 +1568,121 @@
       this._emitFx(pos.x, pos.y + 0.1, pos.z, 10, { color: [1.0, 0.82, 0.36], speed: 0.8, up: 0.9, life: 0.95, grav: -0.35 });
     }
 
+    // 破纪录持续刷新时的微弱星光粒子
+    spawnRecordSparkles(pos) {
+      if (!pos) return;
+      this._emitFx(pos.x, pos.y + 0.15, pos.z, 8, { color: [1.0, 0.88, 0.45], speed: 1.05, up: 1.35, life: 0.85, grav: 1.2 });
+    }
+
+    // 首次破纪录：在刚落稳的骰子周围扩散一圈金色光环
+    spawnRecordRing(pos) {
+      if (!pos) return;
+      const THREE = window.THREE;
+      if (!this._recordRing) {
+        const geo = new THREE.RingGeometry(0.46, 0.58, 36);
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xf7d778,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        this._recordRing = new THREE.Mesh(geo, mat);
+        this._recordRing.rotation.x = -Math.PI / 2;
+        this._recordRing.visible = false;
+        this._recordRing.renderOrder = 4;
+        this.scene.add(this._recordRing);
+      }
+      this._recordRing.position.set(pos.x, pos.y, pos.z);
+      this._recordRing.scale.setScalar(1.0);
+      this._recordRing.material.opacity = 0.95;
+      this._recordRing.visible = true;
+      this._recordRingFx = { elapsed: 0, duration: 1.05 };
+    }
+
+    // 3D 空间历史最高纪录虚线（BEST 线）
+    _ensureBestLine() {
+      if (this._bestLine) return;
+      const THREE = window.THREE;
+      const pts = [new THREE.Vector3(-2.15, 0, 0), new THREE.Vector3(2.15, 0, 0)];
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      this._bestLineMat = new THREE.LineDashedMaterial({
+        color: 0xf0c869,
+        transparent: true,
+        opacity: 0.48,
+        dashSize: 0.18,
+        gapSize: 0.12,
+        depthWrite: false
+      });
+      this._bestLine = new THREE.Line(geo, this._bestLineMat);
+      this._bestLine.computeLineDistances();
+      this._bestLine.visible = false;
+      this._bestLine.renderOrder = 1;
+      this.scene.add(this._bestLine);
+      this._bestLineY = 0;
+      this._bestFlashFx = null;
+    }
+
+    setBestLineHeight(bestLayers) {
+      this._ensureBestLine();
+      const n = Math.max(0, Math.floor(Number(bestLayers) || 0));
+      if (n <= 0) {
+        this._bestLine.visible = false;
+        this._bestLineY = 0;
+        return;
+      }
+      this._bestLineY = n * DIE_SIZE;
+      this._bestLine.position.set(0, this._bestLineY, 0);
+      this._bestLine.visible = true;
+    }
+
+    flashBestLine() {
+      this._ensureBestLine();
+      if (!this._bestLine.visible) return;
+      this._bestFlashFx = { elapsed: 0, duration: 1.35 };
+    }
+
+    // 将 3D 世界坐标投影到 2D 屏幕坐标（用于塔旁层数标签、BEST 标注与飘字）
+    projectWorldToScreen(x, y, z) {
+      if (!this.camera || !this.mountEl) return { x: 0, y: 0, visible: false };
+      const THREE = window.THREE;
+      const v = this._projVec || (this._projVec = new THREE.Vector3());
+      v.set(x, y, z).project(this.camera);
+      const w = this.mountEl.clientWidth || window.innerWidth;
+      const h = this.mountEl.clientHeight || window.innerHeight;
+      const visible = v.z >= -1 && v.z <= 1;
+      return {
+        x: (v.x * 0.5 + 0.5) * w,
+        y: (-v.y * 0.5 + 0.5) * h,
+        visible
+      };
+    }
+
+    // 获取塔顶右侧空白处锚点（沿当前相机屏幕右方向偏移，永不遮挡骰子）
+    getTowerRightScreenAnchor() {
+      if (this.dynamicMeshes.length === 0) return null;
+      let topNode = this.dynamicMeshes[0];
+      for (let i = 1; i < this.dynamicMeshes.length; i++) {
+        if (this.dynamicMeshes[i].mesh.position.y > topNode.mesh.position.y) {
+          topNode = this.dynamicMeshes[i];
+        }
+      }
+      const p = topNode.mesh.position;
+      const rightX = Math.cos(this.orbitYaw);
+      const rightZ = -Math.sin(this.orbitYaw);
+      const off = DIE_HALF + 0.42;
+      return this.projectWorldToScreen(p.x + rightX * off, p.y, p.z + rightZ * off);
+    }
+
+    // 获取 BEST 虚线右端 2D 屏幕锚点
+    getBestLineRightScreenAnchor() {
+      if (!this._bestLine || !this._bestLine.visible || this._bestLineY <= 0) return null;
+      const rightX = Math.cos(this.orbitYaw);
+      const rightZ = -Math.sin(this.orbitYaw);
+      return this.projectWorldToScreen(rightX * 1.65, this._bestLineY, rightZ * 1.65);
+    }
+
     // 侧风视听特效：半透明白色风线掠过 + 相机轻度左右摇晃后平滑回正
     _initWindStreaks() {
       const THREE = window.THREE;
@@ -1952,6 +2067,37 @@
 
       this.camera.position.set(cx + shx + swayRightX, cy + shy, cz + shz + swayRightZ);
       this.camera.lookAt(swayRightX * 0.35, this.camLookY, swayRightZ * 0.35);
+
+      // 更新 3D BEST 虚线朝向与破纪录闪烁 / 金色扩散光环
+      if (this._bestLine && this._bestLine.visible) {
+        this._bestLine.rotation.y = this.orbitYaw;
+        if (this._bestFlashFx) {
+          this._bestFlashFx.elapsed += dt;
+          const ft = this._bestFlashFx.elapsed / this._bestFlashFx.duration;
+          if (ft >= 1) {
+            this._bestFlashFx = null;
+            this._bestLineMat.opacity = 0.48;
+            this._bestLineMat.color.setHex(0xf0c869);
+          } else {
+            const pulse = 0.5 + 0.5 * Math.sin(ft * Math.PI * 6);
+            this._bestLineMat.opacity = 0.55 + 0.45 * pulse * (1 - ft * 0.5);
+            this._bestLineMat.color.setHex(pulse > 0.5 ? 0xfff3b0 : 0xf0c869);
+          }
+        }
+      }
+      if (this._recordRing && this._recordRingFx) {
+        this._recordRingFx.elapsed += dt;
+        const rt = this._recordRingFx.elapsed / this._recordRingFx.duration;
+        if (rt >= 1) {
+          this._recordRingFx = null;
+          this._recordRing.visible = false;
+        } else {
+          const ease = 1 - Math.pow(1 - rt, 3);
+          this._recordRing.scale.setScalar(1.0 + ease * 2.6);
+          this._recordRing.material.opacity = 0.92 * (1 - rt);
+        }
+      }
+
       this._updateFx(dt);
 
       // 主光与阴影正交框跟随塔高平滑上移，保证高塔顶部与底座阴影始终清晰锐利

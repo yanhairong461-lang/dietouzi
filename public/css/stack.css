@@ -1747,3 +1747,175 @@ button.room-pill:active {
   letter-spacing: 0.02em;
   margin-top: 1px;
 }
+
+/* ====== 塔旁实时层数跟随标签 & BEST 线标注 ====== */
+.tower-layer-tag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 16;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(6, 16, 40, 0.56);
+  border: 1px solid rgba(242, 220, 166, 0.42);
+  color: #faf6ee;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  transform: translate3d(0, -50%, 0);
+  will-change: transform;
+  transition: color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.tower-layer-tag.is-record {
+  color: #ffe89e;
+  border-color: rgba(247, 215, 120, 0.92);
+  background: linear-gradient(90deg, rgba(120, 82, 16, 0.72), rgba(220, 174, 68, 0.42), rgba(120, 82, 16, 0.72));
+  box-shadow: 0 0 14px rgba(247, 215, 120, 0.5);
+}
+
+.best-line-tag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 15;
+  pointer-events: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(10, 22, 52, 0.52);
+  border: 1px solid rgba(240, 200, 105, 0.48);
+  color: rgba(246, 220, 146, 0.92);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  transform: translate3d(-100%, -50%, 0);
+  will-change: transform;
+}
+
+/* ====== 英文鼓舞动感飘字 ====== */
+.praise-float-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 32;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.praise-float {
+  position: fixed;
+  left: 0;
+  top: 0;
+  font-size: 20px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  color: #fff6dc;
+  text-shadow:
+    0 2px 0 rgba(12, 24, 54, 0.92),
+    0 0 14px rgba(242, 210, 120, 0.75);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: praiseRise 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.praise-float.tier-milestone {
+  font-size: 24px;
+  color: #ffe380;
+  text-shadow:
+    0 2px 0 rgba(88, 42, 6, 0.95),
+    0 0 20px rgba(247, 200, 72, 0.9);
+}
+
+.praise-float.tier-close {
+  font-size: 21px;
+  color: #9be7ff;
+  text-shadow:
+    0 2px 0 rgba(8, 30, 62, 0.95),
+    0 0 16px rgba(100, 210, 255, 0.85);
+}
+
+.praise-float.tier-record {
+  font-size: 26px;
+  color: #fff1a8;
+  text-shadow:
+    0 2px 0 rgba(110, 58, 6, 0.95),
+    0 0 24px rgba(255, 215, 90, 1);
+}
+
+@keyframes praiseRise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.65);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -55%) scale(1.12);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(-50%, -75%) scale(1.0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -145%) scale(0.95);
+  }
+}
+
+/* ====== 首次破纪录流光金色横幅 + 左右喷射礼花画布 ====== */
+.record-banner {
+  position: fixed;
+  top: calc(96px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 36;
+  pointer-events: none;
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 232, 152, 0.95);
+  background: linear-gradient(110deg, rgba(116, 76, 12, 0.88) 0%, rgba(235, 186, 68, 0.92) 48%, rgba(116, 76, 12, 0.88) 100%);
+  color: #fffdf4;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-shadow: 0 1px 4px rgba(72, 36, 4, 0.85);
+  box-shadow: 0 0 26px rgba(247, 206, 88, 0.62), 0 8px 22px rgba(0, 0, 0, 0.42);
+  white-space: nowrap;
+  animation: recordBannerPop 2.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes recordBannerPop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-10px) scale(0.82);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1.05);
+  }
+  26% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px) scale(0.96);
+  }
+}
+
+.record-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 35;
+  pointer-events: none;
+}

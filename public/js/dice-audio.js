@@ -13,6 +13,8 @@
       this.lastClinkAt = 0;
       this.pairCooldowns = new Map();
       this.voiceDuck = 1.0;
+      this.enVoice = null;
+      this.speechPrimed = false;
 
       const onGesture = () => this.unlock();
       ['pointerdown', 'touchstart', 'mousedown', 'click', 'keydown'].forEach((ev) => {
@@ -75,6 +77,79 @@
           if (ctx.state === 'running') this.unlocked = true;
         } catch (_) {}
       }
+      if (!this.speechPrimed && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        this.speechPrimed = true;
+        try {
+          this._pickEnVoice();
+          if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+            window.speechSynthesis.onvoiceschanged = () => this._pickEnVoice();
+          }
+        } catch (_) {}
+      }
+    }
+
+    _pickEnVoice() {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+      try {
+        const voices = window.speechSynthesis.getVoices() || [];
+        if (!voices.length) return this.enVoice;
+        const preferred = voices.find((v) => /en[-_]US/i.test(v.lang) && /(Google US|Samantha|Aria|Jenny|Zira|Alex|Natural)/i.test(v.name))
+          || voices.find((v) => /en[-_]US/i.test(v.lang))
+          || voices.find((v) => /^en/i.test(v.lang));
+        if (preferred) this.enVoice = preferred;
+      } catch (_) {}
+      return this.enVoice;
+    }
+
+    // 清脆 Web Audio 兜底提示音（静音拦截或无语音引擎时依然有爽感）
+    praiseChime(tier = 'normal') {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const seq = tier === 'milestone'
+        ? [{ f: 587.33, d: 0.14, t: 0, g: 0.06 }, { f: 880, d: 0.16, t: 0.06, g: 0.06 }, { f: 1174.66, d: 0.24, t: 0.12, g: 0.055 }]
+        : tier === 'close'
+          ? [{ f: 440, d: 0.12, t: 0, g: 0.055 }, { f: 659.25, d: 0.2, t: 0.07, g: 0.055 }]
+          : [{ f: 659.25, d: 0.11, t: 0, g: 0.05 }, { f: 987.77, d: 0.17, t: 0.055, g: 0.045 }];
+      seq.forEach((n) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(n.f, now + n.t);
+        g.gain.setValueAtTime(0.0001, now + n.t);
+        g.gain.linearRampToValueAtTime(n.g * this.voiceDuck, now + n.t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.d);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now + n.t);
+        osc.stop(now + n.t + n.d + 0.02);
+      });
+    }
+
+    // 英语鼓舞提示音（speechSynthesis en-US + Web Audio 兜底）
+    speakPraise(text, opts = {}) {
+      if (this.muted || !text) return;
+      const tier = opts.tier || 'normal';
+      if (tier === 'record') {
+        this.victoryChord();
+      } else {
+        this.praiseChime(tier);
+      }
+      if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance !== 'function') {
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const u = new window.SpeechSynthesisUtterance(String(text));
+        u.lang = 'en-US';
+        u.rate = opts.rate != null ? opts.rate : 1.1;
+        u.pitch = opts.pitch != null ? opts.pitch : 1.08;
+        u.volume = Math.min(1, 0.9 * this.voiceDuck);
+        const v = this._pickEnVoice();
+        if (v) u.voice = v;
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
     }
 
     toggleMute() {

@@ -1063,7 +1063,7 @@
 
     _shrinkHourglassDie(entry) {
       const RAPIER = this.RAPIER;
-      const minScale = (entry.config && entry.config.minScale) || 0.68;
+      const minScale = Math.max(0.80, (entry.config && entry.config.minScale) || 0.80);
       if (entry.scale <= minScale + 0.001) {
         entry.hourglassShrinking = false;
         return;

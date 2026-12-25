@@ -2143,8 +2143,19 @@
     }
     const cur = state.currentDropEntry;
     if (cur && cur.index >= 1) {
+      // 实时计算下方承接骰子的当前顶面高度（兼容沙漏缩水骰/迷你骰缩小后的实时高度，严禁误判）
+      let livePrevTopY = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (e === cur || e.index >= cur.index) continue;
+        const topY = e.body.translation().y + (e.half || 0.48);
+        if (topY > livePrevTopY) livePrevTopY = topY;
+      }
+      if (livePrevTopY > 0) {
+        state.prevDieTopY = livePrevTopY;
+      }
       const cy = cur.body.translation().y;
-      if (cy < state.prevDieTopY - 0.03) {
+      if (cy < livePrevTopY - 0.04) {
         triggerCollapse('边缘打滑 · 跌破上层顶面');
         return true;
       }

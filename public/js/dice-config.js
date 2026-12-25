@@ -507,7 +507,7 @@
       }
     },
 
-    // 12. 迷你骰（挑战：0.72倍袖珍紫水晶，质量 0.45，摩擦 0.55，落稳双倍得分）
+    // 12. 迷你骰（挑战：0.80倍袖珍紫水晶，质量 0.45，摩擦 0.55，落稳双倍得分）
     mini: {
       id: 'mini',
       category: 'challenge',
@@ -515,8 +515,8 @@
       shortName: '迷你骰',
       icon: '💎',
       badge: '×2',
-      desc: '0.72倍袖珍 · 落稳双倍分',
-      scale: 0.72,
+      desc: '0.8倍袖珍 · 落稳双倍分',
+      scale: 0.80,
       bonusScore: 2,
       mass: 0.45,
       friction: 0.55,
@@ -741,7 +741,7 @@
       }
     },
 
-    // 17. 沙漏缩水骰（高能：落稳后未压住会每0.2s缩水至最低0.68x，压住立刻锁定）
+    // 17. 沙漏缩水骰（高能：落稳后未压住会每0.2s缩水至最低0.80x，压住立刻锁定）
     hourglass: {
       id: 'hourglass',
       category: 'thrill',
@@ -749,9 +749,9 @@
       shortName: '沙漏骰',
       icon: '⏳',
       badge: '缩',
-      desc: '不压住会缩水',
+      desc: '不压住会缩水 · 最低0.8倍',
       isHourglass: true,
-      minScale: 0.68,
+      minScale: 0.80,
       scale: 1.0,
       mass: 0.9,
       friction: 0.55,

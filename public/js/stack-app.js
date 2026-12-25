@@ -267,7 +267,7 @@
   };
 
   function updateMaterialPill(cfg) {
-    const pill = material-pill;
+    const pill = $('material-pill');
     if (!pill) return;
     if (!cfg || state.phase === 'WAITING_ROOM') {
       pill.className = 'material-pill hidden';
@@ -336,7 +336,7 @@
       state.overviewHintTimer = setTimeout(() => {
         state.overviewHintTimer = null;
         state.overviewHintFaded = true;
-        const h = aim-hint-pill;
+        const h = $('aim-hint-pill');
         if (h && state.isOverview) h.classList.add('is-faded');
       }, 2500);
     }
@@ -674,9 +674,9 @@
   }
 
   function fillResultCard(modeKey, culpritId) {
-    const modeEl = sum-mode;
+    const modeEl = $('sum-mode');
     if (modeEl) modeEl.textContent = modeKey === 'wild' ? '百变危楼' : '经典模式';
-    const cEl = gameover-culprit;
+    const cEl = $('gameover-culprit');
     if (cEl) cEl.textContent = '翻车元凶：' + (CULPRIT_TEXT[culpritId] || CULPRIT_TEXT.normal);
   }
 

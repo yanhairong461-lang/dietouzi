@@ -1583,6 +1583,13 @@ button.room-pill:active {
   box-shadow: var(--glass-highlight), 0 0 18px rgba(56, 242, 255, 0.42), 0 6px 20px rgba(0, 0, 0, 0.44);
 }
 
+.btn-mode-toggle.is-storm {
+  color: #cffafe;
+  border-color: rgba(34, 211, 238, 0.92);
+  background: linear-gradient(180deg, rgba(8, 145, 178, 0.48) 0%, rgba(12, 42, 68, 0.94) 100%);
+  box-shadow: var(--glass-highlight), 0 0 18px rgba(34, 211, 238, 0.42), 0 6px 20px rgba(0, 0, 0, 0.44);
+}
+
 .btn-overview-toggle.is-active {
   color: var(--gold-bright);
   border-color: rgba(242, 220, 166, 0.92);

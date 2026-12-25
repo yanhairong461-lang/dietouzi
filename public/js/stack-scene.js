@@ -2070,6 +2070,149 @@
       }
     }
 
+    // ====== 怒海狂涛：3D 木质海盗船甲板底座 ======
+    _ensureStormDeckMesh() {
+      if (this._stormDeckMesh) return;
+      const THREE = window.THREE;
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const g = c.getContext('2d');
+      g.fillStyle = '#5c381e';
+      g.fillRect(0, 0, 512, 512);
+      // 木质甲板条纹与拼接缝
+      for (let y = 0; y < 512; y += 44) {
+        g.fillStyle = (y / 44) % 2 === 0 ? '#6b4226' : '#58341b';
+        g.fillRect(0, y, 512, 42);
+        g.fillStyle = 'rgba(22, 10, 4, 0.65)';
+        g.fillRect(0, y + 42, 512, 2);
+        // 铜铆钉点缀
+        g.fillStyle = '#d4a85c';
+        for (let x = 36; x < 512; x += 128) {
+          g.beginPath();
+          g.arc(x, y + 21, 3.5, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      // 外圈海浪青金描边
+      g.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      g.lineWidth = 10;
+      g.beginPath();
+      g.arc(256, 256, 246, 0, Math.PI * 2);
+      g.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      const geo = new THREE.CylinderGeometry(2.68, 2.78, 0.08, 48);
+      const topMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.62,
+        metalness: 0.12
+      });
+      const sideMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0x3b2210).convertSRGBToLinear(),
+        roughness: 0.7,
+        metalness: 0.15
+      });
+      this._stormDeckMesh = new THREE.Mesh(geo, [sideMat, topMat, sideMat]);
+      this._stormDeckMesh.position.set(0, -0.035, 0);
+      this._stormDeckMesh.receiveShadow = true;
+      this._stormDeckMesh.visible = false;
+      this.scene.add(this._stormDeckMesh);
+    }
+
+    setStormDeckVisual(enabled, tiltRad = 0) {
+      this._ensureStormDeckMesh();
+      this._stormDeckMesh.visible = !!enabled;
+      if (enabled) {
+        this._stormDeckMesh.rotation.z = tiltRad || 0;
+      }
+    }
+
+    // ====== 高空渡劫：乌云变暗 + 红色落雷锁定光环 + 3D 闪电光柱 ======
+    _ensureLightningVisuals() {
+      if (this._boltInit) return;
+      this._boltInit = true;
+      const THREE = window.THREE;
+      this._stormDarkTarget = 0;
+      this._stormDarkCur = 0;
+
+      // 红色闪烁落雷锁定光环
+      const ringGeo = new THREE.RingGeometry(0.56, 0.72, 32);
+      this._lockRingMat = new THREE.MeshBasicMaterial({
+        color: 0xff2d2d,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      this._lockRing = new THREE.Mesh(ringGeo, this._lockRingMat);
+      this._lockRing.rotation.x = -Math.PI / 2;
+      this._lockRing.visible = false;
+      this._lockRing.renderOrder = 4;
+      this.scene.add(this._lockRing);
+
+      // 锯齿闪电光柱
+      const pts = [];
+      for (let i = 0; i < 10; i++) pts.push(new THREE.Vector3(0, i * 1.2, 0));
+      const boltGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      this._boltMat = new THREE.LineBasicMaterial({
+        color: 0xe0f8ff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      this._boltLine = new THREE.Line(boltGeo, this._boltMat);
+      this._boltLine.visible = false;
+      this._boltLine.renderOrder = 5;
+      this.scene.add(this._boltLine);
+      this._boltAnim = null;
+    }
+
+    setStormDarkVisual(active) {
+      this._ensureLightningVisuals();
+      this._stormDarkTarget = active ? 1 : 0;
+    }
+
+    setLightningLockRing(visible, pos = null) {
+      this._ensureLightningVisuals();
+      this._lockRing.visible = !!visible;
+      if (visible && pos) {
+        this._lockRing.position.set(pos.x, pos.y + 0.04, pos.z);
+        const pulse = 0.92 + Math.sin(this.time * 18) * 0.14;
+        this._lockRing.scale.setScalar(pulse);
+        this._lockRingMat.opacity = 0.55 + Math.sin(this.time * 18) * 0.38;
+      }
+    }
+
+    triggerLightningStrike(pos, absorbed = false) {
+      this._ensureLightningVisuals();
+      if (!pos) return;
+      const attr = this._boltLine.geometry.attributes.position;
+      for (let i = 0; i < 10; i++) {
+        const y = pos.y + i * 1.25;
+        const jitter = i === 0 ? 0 : (Math.random() - 0.5) * 0.65;
+        const jitterZ = i === 0 ? 0 : (Math.random() - 0.5) * 0.65;
+        attr.setXYZ(i, pos.x + jitter, y, pos.z + jitterZ);
+      }
+      attr.needsUpdate = true;
+      this._boltMat.color.setHex(absorbed ? 0x67e8f9 : 0xfef08a);
+      this._boltMat.opacity = 1.0;
+      this._boltLine.visible = true;
+      this._boltAnim = { t: 0, dur: 0.42 };
+      this._lockRing.visible = false;
+
+      this._emitFx(pos.x, pos.y + 0.15, pos.z, absorbed ? 22 : 16, {
+        color: absorbed ? [0.42, 0.95, 1.0] : [1.0, 0.92, 0.45],
+        speed: absorbed ? 2.6 : 2.1,
+        up: 1.9,
+        life: 0.72,
+        grav: 2.8
+      });
+      if (!this._fxInit) this._initFx();
+      this.shakeAmp = Math.max(this.shakeAmp || 0, absorbed ? 0.05 : 0.11);
+    }
+
     // ====== 魔鬼转盘 3D 发光刻度圆盘 ======
     _ensureTurntableDisc() {
       if (this._turntableDisc) return;
@@ -3052,6 +3195,26 @@
               pArr[i * 3 + 2] = m.z + Math.cos(this.time * 1.2 + m.phase) * 0.14;
             }
             this._zeroGStars.geometry.attributes.position.needsUpdate = true;
+          }
+        }
+      }
+
+      // 更新高空渡劫乌云暗化与闪电消散
+      if (this._boltInit) {
+        this._stormDarkCur += (this._stormDarkTarget - this._stormDarkCur) * (1 - Math.exp(-4.5 * dt));
+        if (this._stormDarkCur > 0.02 && this.keyLight) {
+          this.keyLight.intensity = 2.45 * (1 - this._stormDarkCur * 0.48);
+        } else if (this.keyLight && this.keyLight.intensity < 2.44) {
+          this.keyLight.intensity = 2.45;
+        }
+        if (this._boltAnim) {
+          this._boltAnim.t += dt;
+          const k = this._boltAnim.t / this._boltAnim.dur;
+          if (k >= 1) {
+            this._boltAnim = null;
+            this._boltLine.visible = false;
+          } else {
+            this._boltMat.opacity = (1 - k) * (0.65 + 0.35 * Math.sin(this.time * 65));
           }
         }
       }

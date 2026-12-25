@@ -772,6 +772,57 @@
       });
     }
 
+    // 高空渡劫：3秒低沉雷声蓄力
+    thunderChargeSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const dur = 2.9;
+      this._noiseBurst(ctx, now, dur, 'lowpass', 180, 1.2, 0.14 * this.voiceDuck);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(54, now);
+      osc.frequency.exponentialRampToValueAtTime(92, now + dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(160, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.095 * this.voiceDuck, now + 0.6);
+      g.gain.linearRampToValueAtTime(0.13 * this.voiceDuck, now + dur - 0.15);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.05);
+    }
+
+    // 高空渡劫：落雷劈下音效（absorbed=true 时为清脆金属导雷声，false 为炸雷）
+    thunderStrikeSound(absorbed = false) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this._noiseBurst(ctx, now, absorbed ? 0.26 : 0.52, 'bandpass', absorbed ? 1800 : 520, 1.0, (absorbed ? 0.22 : 0.30) * this.voiceDuck);
+      if (absorbed) {
+        this.electricZapSound();
+      } else {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(135, now);
+        osc.frequency.exponentialRampToValueAtTime(32, now + 0.48);
+        g.gain.setValueAtTime(0.22 * this.voiceDuck, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.54);
+      }
+    }
+
     // 冲出大气层宇宙低频轰鸣音效
     spaceRumbleSound() {
       if (this.muted) return;

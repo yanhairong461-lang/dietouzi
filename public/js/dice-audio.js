@@ -13,14 +13,34 @@
       this.lastClinkAt = 0;
       this.pairCooldowns = new Map();
       this.voiceDuck = 1.0;
-      this.enVoice = null;
-      this.speechPrimed = false;
+      this.voiceFiles = {
+        nice: 'audio/voice/nice.mp3',
+        great: 'audio/voice/great.mp3',
+        smooth: 'audio/voice/smooth.mp3',
+        awesome: 'audio/voice/awesome.mp3',
+        amazing: 'audio/voice/amazing.mp3',
+        legend: 'audio/voice/legend.mp3',
+        so_close: 'audio/voice/so_close.mp3',
+        new_record: 'audio/voice/new_record.mp3'
+      };
+      this.voiceRawBuffers = new Map();
+      this.voiceDecoded = new Map();
+      this.voicePreloadStarted = false;
+      this._currentVoiceSource = null;
+      this._currentHtmlAudio = null;
 
       const onGesture = () => this.unlock();
       ['pointerdown', 'touchstart', 'mousedown', 'click', 'keydown'].forEach((ev) => {
         document.addEventListener(ev, onGesture, { passive: true, capture: true });
       });
-      document.addEventListener('WeixinJSBridgeReady', () => this.unlock(), false);
+      document.addEventListener('WeixinJSBridgeReady', () => {
+        this.unlock();
+        this.preloadVoices();
+      }, false);
+      // 提前静默拉取 MP3 字节流（不触发自动播放限制，解锁后秒播）
+      if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+        this.preloadVoices();
+      }
     }
 
     ensureCtx() {
@@ -77,41 +97,86 @@
           if (ctx.state === 'running') this.unlocked = true;
         } catch (_) {}
       }
-      if (!this.speechPrimed && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        this.speechPrimed = true;
+      this.preloadVoices();
+      this._decodePendingVoices();
+    }
+
+    preloadVoices() {
+      if (this.voicePreloadStarted || typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+      this.voicePreloadStarted = true;
+      Object.keys(this.voiceFiles).forEach((key) => {
+        const url = this.voiceFiles[key];
+        window.fetch(url)
+          .then((res) => (res.ok ? res.arrayBuffer() : null))
+          .then((ab) => {
+            if (!ab) return;
+            this.voiceRawBuffers.set(key, ab);
+            if (this.ctx) this._decodeOneVoice(key, ab);
+          })
+          .catch(() => {});
+      });
+    }
+
+    _decodePendingVoices() {
+      if (!this.ctx) return;
+      this.voiceRawBuffers.forEach((ab, key) => {
+        if (!this.voiceDecoded.has(key)) {
+          this._decodeOneVoice(key, ab);
+        }
+      });
+    }
+
+    _decodeOneVoice(key, ab) {
+      if (!this.ctx || !ab || this.voiceDecoded.has(key)) return;
+      try {
+        const copy = ab.slice(0);
+        const onOk = (audioBuf) => {
+          if (audioBuf) this.voiceDecoded.set(key, audioBuf);
+        };
+        const p = this.ctx.decodeAudioData(copy, onOk, () => {});
+        if (p && typeof p.then === 'function') {
+          p.then(onOk).catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    _resolveVoiceKey(text) {
+      const s = String(text || '').toLowerCase();
+      if (s.includes('record') || s.includes('fantastic')) return 'new_record';
+      if (s.includes('close')) return 'so_close';
+      if (s.includes('legend')) return 'legend';
+      if (s.includes('amazing') || s.includes('unbelievable')) return 'amazing';
+      if (s.includes('awesome') || s.includes('defused') || s.includes('double')) return 'awesome';
+      if (s.includes('smooth') || s.includes('stable')) return 'smooth';
+      if (s.includes('great')) return 'great';
+      return 'nice';
+    }
+
+    stopCurrentVoice() {
+      if (this._currentVoiceSource) {
+        try { this._currentVoiceSource.stop(); } catch (_) {}
+        this._currentVoiceSource = null;
+      }
+      if (this._currentHtmlAudio) {
         try {
-          this._pickEnVoice();
-          if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
-            window.speechSynthesis.onvoiceschanged = () => this._pickEnVoice();
-          }
+          this._currentHtmlAudio.pause();
+          this._currentHtmlAudio.currentTime = 0;
         } catch (_) {}
+        this._currentHtmlAudio = null;
       }
     }
 
-    _pickEnVoice() {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-      try {
-        const voices = window.speechSynthesis.getVoices() || [];
-        if (!voices.length) return this.enVoice;
-        const preferred = voices.find((v) => /en[-_]US/i.test(v.lang) && /(Google US|Samantha|Aria|Jenny|Zira|Alex|Natural)/i.test(v.name))
-          || voices.find((v) => /en[-_]US/i.test(v.lang))
-          || voices.find((v) => /^en/i.test(v.lang));
-        if (preferred) this.enVoice = preferred;
-      } catch (_) {}
-      return this.enVoice;
-    }
-
-    // 清脆 Web Audio 兜底提示音（静音拦截或无语音引擎时依然有爽感）
+    // 清脆 Web Audio 提示音（与本地英语语音搭配或作兜底）
     praiseChime(tier = 'normal') {
       if (this.muted) return;
       const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
       const seq = tier === 'milestone'
-        ? [{ f: 587.33, d: 0.14, t: 0, g: 0.06 }, { f: 880, d: 0.16, t: 0.06, g: 0.06 }, { f: 1174.66, d: 0.24, t: 0.12, g: 0.055 }]
+        ? [{ f: 587.33, d: 0.14, t: 0, g: 0.05 }, { f: 880, d: 0.16, t: 0.06, g: 0.05 }, { f: 1174.66, d: 0.24, t: 0.12, g: 0.045 }]
         : tier === 'close'
-          ? [{ f: 440, d: 0.12, t: 0, g: 0.055 }, { f: 659.25, d: 0.2, t: 0.07, g: 0.055 }]
-          : [{ f: 659.25, d: 0.11, t: 0, g: 0.05 }, { f: 987.77, d: 0.17, t: 0.055, g: 0.045 }];
+          ? [{ f: 440, d: 0.12, t: 0, g: 0.045 }, { f: 659.25, d: 0.2, t: 0.07, g: 0.045 }]
+          : [{ f: 659.25, d: 0.11, t: 0, g: 0.04 }, { f: 987.77, d: 0.17, t: 0.055, g: 0.036 }];
       seq.forEach((n) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
@@ -127,7 +192,7 @@
       });
     }
 
-    // 英语鼓舞提示音（speechSynthesis en-US + Web Audio 兜底）
+    // 播放本地英语语音 MP3（优先 Web Audio BufferSource 绕过微信/iOS 限制，防重叠）
     speakPraise(text, opts = {}) {
       if (this.muted || !text) return;
       const tier = opts.tier || 'normal';
@@ -136,28 +201,54 @@
       } else {
         this.praiseChime(tier);
       }
-      if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance !== 'function') {
-        return;
+
+      const key = this._resolveVoiceKey(text);
+      const url = this.voiceFiles[key];
+      if (!url) return;
+
+      this.stopCurrentVoice();
+      const ctx = this.ensureReadyCtx();
+      if (ctx) {
+        this._decodePendingVoices();
+        const decoded = this.voiceDecoded.get(key);
+        if (decoded) {
+          try {
+            const src = ctx.createBufferSource();
+            src.buffer = decoded;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.95 * this.voiceDuck, ctx.currentTime);
+            src.connect(g);
+            g.connect(ctx.destination);
+            src.onended = () => {
+              if (this._currentVoiceSource === src) this._currentVoiceSource = null;
+            };
+            this._currentVoiceSource = src;
+            src.start(0);
+            return;
+          } catch (_) {}
+        }
       }
-      try {
-        window.speechSynthesis.cancel();
-        const u = new window.SpeechSynthesisUtterance(String(text));
-        u.lang = 'en-US';
-        u.rate = opts.rate != null ? opts.rate : 1.1;
-        u.pitch = opts.pitch != null ? opts.pitch : 1.08;
-        u.volume = Math.min(1, 0.9 * this.voiceDuck);
-        const v = this._pickEnVoice();
-        if (v) u.voice = v;
-        window.speechSynthesis.speak(u);
-      } catch (_) {}
+
+      // 兜底：若 Buffer 尚未解码完成，使用 HTML5 Audio 直接播放本地 MP3
+      if (typeof window !== 'undefined' && typeof window.Audio === 'function') {
+        try {
+          const audio = new window.Audio(url);
+          audio.volume = Math.min(1, 0.95 * this.voiceDuck);
+          this._currentHtmlAudio = audio;
+          const p = audio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
     }
 
     toggleMute() {
       this.muted = !this.muted;
       localStorage.setItem('tth_muted', this.muted ? '1' : '0');
-      if (!this.muted) {
+      if (this.muted) {
+        this.stopCurrentVoice();
+      } else {
         this.unlock();
-        this.tick();
+        this.revealChime();
       }
       return this.muted;
     }

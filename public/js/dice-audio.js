@@ -766,6 +766,78 @@
       });
     }
 
+    // 子弹时间低沉心跳音效（双搏动 lub-dub）
+    heartbeatSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [0, 0.16].forEach((delay, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(idx === 0 ? 74 : 62, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(34, now + delay + 0.12);
+        g.gain.setValueAtTime(0.0001, now + delay);
+        g.gain.linearRampToValueAtTime((idx === 0 ? 0.24 : 0.16) * this.voiceDuck, now + delay + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.14);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + 0.16);
+      });
+    }
+
+    // 超导吸合电流音效（青蓝电弧滋滋声）
+    electricZapSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this._noiseBurst(ctx, now, 0.14, 'bandpass', 2600, 3.2, 0.16 * this.voiceDuck);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.18);
+      g.gain.setValueAtTime(0.075 * this.voiceDuck, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.20);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    }
+
+    // 超级弹射滑稽弹簧音效（boioioing!）
+    superBoingSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.42);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(24, now);
+      lfoG.gain.setValueAtTime(42, now);
+      lfo.connect(lfoG);
+      lfoG.connect(osc.frequency);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.14 * this.voiceDuck, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + 0.48);
+      lfo.stop(now + 0.48);
+    }
+
     // 完美对齐连击清脆升调提示音（combo 1~5 音高逐级攀升）
     perfectComboChime(combo = 1) {
       if (this.muted) return;

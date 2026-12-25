@@ -137,6 +137,7 @@
       this.onGlassShattered = options.onGlassShattered || null;
       this.onZeroGPhase = options.onZeroGPhase || null;
       this.onZeroGSurvived = options.onZeroGSurvived || null;
+      this.onElementReaction = options.onElementReaction || null;
       this.fixedDt = options.fixedDt || FIXED_DT;
       this.accumulator = 0;
       this.world = null;
@@ -145,6 +146,8 @@
       this.tableBody = null;
       this.diceEntries = []; // { index, id, body, collider, config, comOffset, initialUpLocal, hasCollided, touchedTable, tiltOver45Timer }
       this.colliderToEntry = new Map();
+      this.reactedPairs = new Set();
+      this.activeMagAlign = null;
       this.didNonBaseTouchTable = false;
       this.activeShake = null; // { intensity, elapsed, duration, phase }
       this.activeWind = null;  // { dir, strength, elapsed, duration }
@@ -185,6 +188,8 @@
 
       this.diceEntries = [];
       this.colliderToEntry.clear();
+      this.reactedPairs.clear();
+      this.activeMagAlign = null;
       this.didNonBaseTouchTable = false;
       this.activeShake = null;
       this.activeWind = null;
@@ -677,6 +682,7 @@
         this._updateLava(this.fixedDt);
         this._updateThrillDice(this.fixedDt);
         this._updateZeroG(this.fixedDt);
+        this._updateMagAlign(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -865,6 +871,89 @@
             this._applyGlassStress(g);
           }
         }
+      }
+
+      // 4) 元素反应隐藏联动（单对接触仅触发一次）
+      this._checkElementReaction(lower, upper, relSpeed);
+    }
+
+    _checkElementReaction(lower, upper, relSpeed) {
+      const idA = lower.config && lower.config.id;
+      const idB = upper.config && upper.config.id;
+      if (!idA || !idB) return;
+      const pair = [idA, idB].sort().join('+');
+      let kind = null;
+      if (pair === 'ice+lava') kind = 'quench_lock';
+      else if (pair === 'heavy_iron+magnet') kind = 'super_mag';
+      else if (pair === 'jelly+spring') kind = 'super_bounce';
+      if (!kind) return;
+
+      const lo = Math.min(lower.id, upper.id);
+      const hi = Math.max(lower.id, upper.id);
+      const key = `${lo}_${hi}_${kind}`;
+      if (this.reactedPairs.has(key)) return;
+      this.reactedPairs.add(key);
+
+      const p1 = lower.body.translation();
+      const p2 = upper.body.translation();
+      const mid = { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5, z: (p1.z + p2.z) * 0.5 };
+      const RAPIER = this.RAPIER;
+
+      if (kind === 'quench_lock') {
+        // 淬火锁定：熔岩+冰块，两颗摩擦力瞬间提升至 0.90 形成防滑锚点
+        [lower, upper].forEach((e) => {
+          if (e.collider && typeof e.collider.setFriction === 'function') {
+            e.collider.setFriction(0.90);
+            if (RAPIER && RAPIER.CoefficientCombineRule && typeof e.collider.setFrictionCombineRule === 'function') {
+              e.collider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max);
+            }
+          }
+          if (e.body && typeof e.body.setLinearDamping === 'function') {
+            e.body.setLinearDamping(Math.max(e.body.linearDamping(), 0.25));
+          }
+          if (e.lavaState === 'molten') {
+            e.lavaState = 'cooled';
+          }
+        });
+      } else if (kind === 'super_mag') {
+        // 超导吸合：磁吸+重铁，对上方骰子施加短暂柔和的水平居中拉正力
+        this.activeMagAlign = {
+          upper,
+          lower,
+          elapsed: 0,
+          duration: 0.45
+        };
+      } else if (kind === 'super_bounce') {
+        // 超级弹射：果冻+弹簧，触发一次更Q弹但严格受控的垂直小弹跳（防弹飞）
+        const lv = upper.body.linvel();
+        const vy = Math.min(2.05, Math.max(1.35, relSpeed * 0.42));
+        upper.body.wakeUp();
+        upper.body.setLinvel({ x: lv.x * 0.35, y: Math.max(lv.y, vy), z: lv.z * 0.35 }, true);
+      }
+
+      if (typeof this.onElementReaction === 'function') {
+        this.onElementReaction({ kind, lower, upper, pos: mid });
+      }
+    }
+
+    _updateMagAlign(dt) {
+      const m = this.activeMagAlign;
+      if (!m) return;
+      m.elapsed += dt;
+      if (m.elapsed >= m.duration || !m.upper.body || !m.lower.body) {
+        this.activeMagAlign = null;
+        return;
+      }
+      const env = Math.sin((m.elapsed / m.duration) * Math.PI);
+      const pu = m.upper.body.translation();
+      const pl = m.lower.body.translation();
+      const dx = pl.x - pu.x;
+      const dz = pl.z - pu.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.015 && dist < 0.85) {
+        const pull = Math.min(0.42, dist * 1.8) * env * dt * m.upper.body.mass();
+        m.upper.body.wakeUp();
+        m.upper.body.applyImpulse({ x: (dx / dist) * pull, y: 0, z: (dz / dist) * pull }, true);
       }
     }
 

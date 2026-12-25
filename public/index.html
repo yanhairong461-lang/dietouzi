@@ -78,6 +78,9 @@
 
       <!-- 高空失重奇遇霓虹提示条（不遮挡主操作） -->
       <div id="zerog-pill" class="zerog-pill hidden" aria-live="polite">🌌 即将进入高空失重！</div>
+      <!-- 子弹时间提示条 + 恶魔契约进度徽章 -->
+      <div id="bullet-time-pill" class="bullet-time-pill hidden" aria-live="polite">⚡ 子弹时间！快放反方向配重！</div>
+      <div id="devil-pill" class="devil-pill hidden" aria-live="polite">😈 契约中 0/3</div>
 
       <!-- 1.5s 屏息稳定进度胶囊 -->
       <div id="breath-pill" class="breath-pill hidden" aria-live="polite">
@@ -111,6 +114,8 @@
     <div id="bomb-countdown-tag" class="bomb-countdown-tag hidden" aria-live="polite">💣 5.0s</div>
     <div id="praise-float-layer" class="praise-float-layer" aria-hidden="true"></div>
     <div id="record-banner" class="record-banner hidden" aria-live="polite">🏆 NEW RECORD!</div>
+    <div id="bullet-time-vignette" class="bullet-time-vignette hidden" aria-hidden="true"></div>
+    <div id="save-flash-overlay" class="save-flash-overlay hidden" aria-hidden="true"></div>
     <canvas id="record-fx-canvas" class="record-fx-canvas" aria-hidden="true"></canvas>
 
     <!-- 底部超紧凑控制坞 -->
@@ -254,6 +259,19 @@
           <div class="rule-tip">后续可在 <code>dice-config.js</code> 扩展重铁/冰块/橡胶/偏心骰，或通过 <code>stack_interact</code> 扩展干扰拍桌技能。</div>
         </div>
       </aside>
+    </div>
+
+    <!-- 每 10 层「恶魔契约」高空对赌弹窗 -->
+    <div id="devil-contract-modal" class="devil-backdrop hidden" role="dialog" aria-label="恶魔契约">
+      <div class="devil-card">
+        <div class="devil-badge">第 <span id="devil-layer-num">10</span> 层高空对赌</div>
+        <div class="devil-title">😈 恶魔契约</div>
+        <div class="devil-desc">接受挑战：接下来 3 颗必出高难骰（冰块 / 迷你 / 重铁随机），全部稳住直接奖励 <strong>+1000 分</strong>！</div>
+        <div class="devil-actions">
+          <button id="btn-devil-accept" class="devil-btn-accept" type="button">🔥 签下契约</button>
+          <button id="btn-devil-decline" class="devil-btn-decline" type="button">🛡️ 稳健继续</button>
+        </div>
+      </div>
     </div>
 
     <!-- 倒塌结算弹窗（同系列深蓝丝绒 + 香槟金箔粒子） -->

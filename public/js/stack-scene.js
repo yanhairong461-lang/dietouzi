@@ -1779,6 +1779,36 @@
       this._emitFx(pos.x, pos.y + 0.1, pos.z, 10, { color: [1.0, 0.82, 0.36], speed: 0.8, up: 0.9, life: 0.95, grav: -0.35 });
     }
 
+    // 元素反应粒子特效（淬火锁定白烟 / 超导吸合青蓝电弧 / 超级弹射Q弹彩光）
+    spawnReactionFx(kind, pos) {
+      if (!pos) return;
+      if (kind === 'quench_lock') {
+        this._emitFx(pos.x, pos.y + 0.06, pos.z, 16, {
+          color: [0.92, 0.96, 1.0],
+          speed: 1.15,
+          up: 1.65,
+          life: 0.95,
+          grav: -0.5
+        });
+      } else if (kind === 'super_mag') {
+        this._emitFx(pos.x, pos.y + 0.06, pos.z, 16, {
+          color: [0.22, 0.88, 1.0],
+          speed: 2.1,
+          up: 1.1,
+          life: 0.55,
+          grav: 1.4
+        });
+      } else if (kind === 'super_bounce') {
+        this._emitFx(pos.x, pos.y + 0.06, pos.z, 14, {
+          color: [1.0, 0.52, 0.78],
+          speed: 1.85,
+          up: 2.0,
+          life: 0.68,
+          grav: 4.0
+        });
+      }
+    }
+
     // 完美对齐连击微光扩散 + 金色星点
     spawnPerfectRing(pos, combo = 1) {
       if (!pos) return;

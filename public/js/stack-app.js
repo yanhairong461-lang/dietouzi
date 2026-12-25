@@ -274,6 +274,12 @@
     bonusScore: 0,
     lastBombBeepAt: 0,
     lastZeroGLayer: -99,
+    bulletTime: null,
+    lastBulletTimeLayer: -99,
+    pendingSuperBounceBonus: false,
+    devilModalOpen: false,
+    devilContract: null, // { active, done, total }
+    lastDevilContractLayer: 0,
     pendingWildWind: null,
     pendingForceHeavyIron: false,
     windDelayTimer: null
@@ -672,7 +678,146 @@
       !$('menu-drawer').classList.contains('hidden') ||
       !$('gameover-modal').classList.contains('hidden') ||
       !$('poster-modal').classList.contains('hidden') ||
-      !$('quick-chat-popover').classList.contains('hidden');
+      !$('quick-chat-popover').classList.contains('hidden') ||
+      !$('devil-contract-modal').classList.contains('hidden');
+  }
+
+  function updateDevilPillUI() {
+    const pill = $('devil-pill');
+    if (!pill) return;
+    if (state.devilContract && state.devilContract.active && state.phase !== 'GAMEOVER' && state.phase !== 'WAITING_ROOM') {
+      pill.textContent = `😈 契约中 ${state.devilContract.done}/${state.devilContract.total}`;
+      pill.classList.remove('hidden');
+    } else {
+      pill.classList.add('hidden');
+    }
+  }
+
+  function openDevilContractModal(layers) {
+    state.lastDevilContractLayer = layers;
+    state.devilModalOpen = true;
+    const numEl = $('devil-layer-num');
+    if (numEl) numEl.textContent = String(layers);
+    const modal = $('devil-contract-modal');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeDevilContractModal(accepted) {
+    state.devilModalOpen = false;
+    const modal = $('devil-contract-modal');
+    if (modal) modal.classList.add('hidden');
+    if (accepted) {
+      state.devilContract = { active: true, done: 0, total: 3 };
+      showToast('🔥 恶魔契约已签！接下来 3 颗必出高难骰，全稳奖励 +1000 分！');
+      updateDevilPillUI();
+    } else {
+      showToast('🛡️ 选择稳健继续');
+    }
+    if (state.mode === 'solo' && state.phase !== 'COLLAPSING' && state.phase !== 'GAMEOVER') {
+      prepareSoloAim();
+    }
+  }
+
+  function triggerSaveFlash() {
+    const el = $('save-flash-overlay');
+    if (!el) return;
+    el.classList.add('hidden');
+    void el.offsetWidth;
+    el.classList.remove('hidden');
+    setTimeout(() => el.classList.add('hidden'), 680);
+  }
+
+  function cancelBulletTime() {
+    state.bulletTime = null;
+    const vig = $('bullet-time-vignette');
+    if (vig) vig.classList.add('hidden');
+    const bp = $('bullet-time-pill');
+    if (bp) bp.classList.add('hidden');
+  }
+
+  function maybeTriggerBulletTime() {
+    if (state.gameMode !== 'wild' || !state.isAuthority || state.bulletTime || state.devilModalOpen) return;
+    if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER' || state.phase === 'WAITING_ROOM') return;
+    if (!physics || physics.zeroG) return;
+    const layers = state.stackedValues.length;
+    if (layers < 4 || (layers - state.lastBulletTimeLayer) < 6) return;
+
+    const entries = physics.diceEntries;
+    let dangerTilt = 0;
+    for (let i = 1; i < entries.length; i++) {
+      const e = entries[i];
+      if (!e.hasCollided) continue;
+      const tilt = physics.getTiltAngleDeg(e);
+      if (tilt > dangerTilt) dangerTilt = tilt;
+    }
+    if (dangerTilt >= 20 && dangerTilt < 43) {
+      state.lastBulletTimeLayer = layers;
+      state.bulletTime = {
+        phase: 'slow',
+        elapsed: 0,
+        slowDur: 1.5,
+        recoverDur: 0.3,
+        saveDur: 2.0,
+        timeScale: 0.25,
+        lastBeatAt: 0
+      };
+      const vig = $('bullet-time-vignette');
+      if (vig) vig.classList.remove('hidden');
+      const bp = $('bullet-time-pill');
+      if (bp) bp.classList.remove('hidden');
+      window.DiceAudio.heartbeatSound();
+    }
+  }
+
+  function updateBulletTime(realDt) {
+    const bt = state.bulletTime;
+    if (!bt) return 1.0;
+    if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') {
+      cancelBulletTime();
+      return 1.0;
+    }
+    bt.elapsed += realDt;
+    if (bt.phase === 'slow') {
+      const now = performance.now();
+      if (now - bt.lastBeatAt >= 520) {
+        bt.lastBeatAt = now;
+        window.DiceAudio.heartbeatSound();
+      }
+      bt.timeScale += (0.25 - bt.timeScale) * Math.min(1, realDt * 14);
+      if (bt.elapsed >= bt.slowDur) {
+        bt.phase = 'recover';
+        bt.elapsed = 0;
+        const vig = $('bullet-time-vignette');
+        if (vig) vig.classList.add('hidden');
+        const bp = $('bullet-time-pill');
+        if (bp) bp.classList.add('hidden');
+      }
+      return bt.timeScale;
+    }
+    if (bt.phase === 'recover') {
+      const k = Math.min(1, bt.elapsed / bt.recoverDur);
+      bt.timeScale = 0.25 + 0.75 * k;
+      if (k >= 1) {
+        bt.phase = 'save_check';
+        bt.elapsed = 0;
+        bt.timeScale = 1.0;
+      }
+      return bt.timeScale;
+    }
+    if (bt.phase === 'save_check') {
+      if (bt.elapsed >= bt.saveDur) {
+        cancelBulletTime();
+        triggerSaveFlash();
+        addScore(500);
+        spawnPraiseFloat('神级救场 +500!', 'record');
+        window.DiceAudio.victoryChord();
+        window.DiceAudio.playVoice('legend');
+        showToast('⚡ 神级救场！极限配重稳住危楼 +500 分！');
+        updateHudUI();
+      }
+      return 1.0;
+    }
+    return 1.0;
   }
 
   const MATERIAL_BRIEF = {
@@ -914,6 +1059,7 @@
     }
 
     updateScoreComboUI();
+    updateDevilPillUI();
 
     if (scene3d) {
       $('diag-tremor').textContent = scene3d.getCurrentTremorAmplitude().toFixed(3);
@@ -925,6 +1071,7 @@
   }
 
   function updateTurnTimerUI() {
+    if (state.devilModalOpen) return;
     if (state.mode !== 'online' || state.phase !== 'AIMING' || !state.turnDeadlineLocal) return;
     const remainMs = Math.max(0, state.turnDeadlineLocal - Date.now());
     const sec = Math.ceil(remainMs / 1000);
@@ -967,7 +1114,12 @@
     if (state.gameMode === 'wild') {
       const last1 = state.wildHistory.length ? state.wildHistory[state.wildHistory.length - 1] : null;
       const forbidIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
-      if (state.pendingForceHeavyIron && !forbidIron) {
+      if (state.devilContract && state.devilContract.active) {
+        // 恶魔契约进行中：必出高难骰（冰块/迷你/重铁随机，迷你后避开重铁防无解）
+        const devilPool = last1 === 'mini' ? ['ice', 'mini'] : ['ice', 'mini', 'heavy_iron'];
+        cfgId = devilPool[Math.floor(Math.random() * devilPool.length)];
+        state.pendingForceHeavyIron = false;
+      } else if (state.pendingForceHeavyIron && !forbidIron) {
         cfgId = 'heavy_iron';
         state.pendingForceHeavyIron = false;
       } else {
@@ -1194,6 +1346,12 @@
     const wasAiming = state.phase === 'AIMING';
     state.culpritId = pickCulpritId();
     state.phase = 'COLLAPSING';
+    cancelBulletTime();
+    state.devilModalOpen = false;
+    state.devilContract = null;
+    state.pendingSuperBounceBonus = false;
+    const dModal = $('devil-contract-modal');
+    if (dModal) dModal.classList.add('hidden');
     if (physics) physics.cancelZeroGravity();
     if (scene3d) scene3d.setZeroGVisual(false);
     const stageEl = $('stage-wrap');
@@ -1310,6 +1468,14 @@
     const scResetEl = $('hud-score-num');
     if (scResetEl) scResetEl.textContent = '0';
     state.lastZeroGLayer = -99;
+    state.lastBulletTimeLayer = -99;
+    state.lastDevilContractLayer = 0;
+    state.devilModalOpen = false;
+    state.devilContract = null;
+    state.pendingSuperBounceBonus = false;
+    cancelBulletTime();
+    const dModalReset = $('devil-contract-modal');
+    if (dModalReset) dModalReset.classList.add('hidden');
     if (scene3d) scene3d.setZeroGVisual(false);
     const stageReset = $('stage-wrap');
     if (stageReset) stageReset.classList.remove('is-zerog');
@@ -1409,9 +1575,31 @@
     addScore(100, settledPosObj);
     // 2) 完美对齐连击判定（偏差 <= 12% 骰子边长 -> x1 +50 ... x5 +250）
     const perfectTriggered = evaluatePerfectPlacement(entry);
-    // 3) 迷你骰赏金 +200
+    // 3) 迷你骰赏金 +200 / 超级弹射稳住赏金 +150
     if (isMiniBonus) {
       addScore(200, settledPosObj);
+    }
+    if (state.pendingSuperBounceBonus) {
+      state.pendingSuperBounceBonus = false;
+      addScore(150, settledPosObj);
+      spawnPraiseFloat('超级弹射 +150!', 'milestone');
+      showToast('🍮🌀 超级弹射稳住！赏金 +150 分！');
+    }
+    // 4) 恶魔契约进度推进（3 颗高难骰全稳住瞬间豪取 +1000 分！）
+    if (state.devilContract && state.devilContract.active) {
+      state.devilContract.done += 1;
+      if (state.devilContract.done >= state.devilContract.total) {
+        state.devilContract = null;
+        updateDevilPillUI();
+        launchSideConfetti(2500);
+        addScore(1000, settledPosObj);
+        spawnPraiseFloat('契约达成 +1000!', 'record');
+        window.DiceAudio.victoryChord();
+        window.DiceAudio.playVoice('legend');
+        showToast('😈 恶魔契约达成！豪取 +1000 巨额赏金！');
+      } else {
+        updateDevilPillUI();
+      }
     }
     if (entry.config && entry.config.id === 'glue' && settledPosObj) {
       scene3d.spawnGlueSparkles(settledPosObj);
@@ -1461,6 +1649,19 @@
         { peakTilt: state.roundPeakTilt, aligned: state.roundAligned, perfectTriggered }
       );
     }
+    // 每叠满 10 层（10、20、30…）在百变危楼模式弹出「恶魔契约」高空对赌（暂停物理与出牌）
+    if (
+      state.gameMode === 'wild' &&
+      layers >= 10 &&
+      layers % 10 === 0 &&
+      state.lastDevilContractLayer !== layers &&
+      !(state.devilContract && state.devilContract.active)
+    ) {
+      updateHudUI();
+      openDevilContractModal(layers);
+      return;
+    }
+
     prepareSoloAim();
     // 落稳且下颗待投放骰子已生成完毕：激活定时拆弹倒计时 / 沙漏缩水 / 马达 2.5s 抗震测试
     if (entry && entry.config) {
@@ -1498,6 +1699,17 @@
 
     updateTurnTimerUI();
 
+    if (state.devilModalOpen) {
+      scene3d.update(dt);
+      updateTowerOverlayTags();
+      requestAnimationFrame(frameLoop);
+      return;
+    }
+
+    maybeTriggerBulletTime();
+    const btScale = updateBulletTime(dt);
+    const physDt = dt * btScale;
+
     if (state.isAuthority) {
       if (state.mode === 'online' && state.phase === 'AIMING' && state.socket && state.match) {
         // 18Hz 广播悬空手抖位置给观战端
@@ -1510,7 +1722,7 @@
 
       if (state.phase === 'DROPPING' || state.phase === 'BREATH_CHECK' || state.phase === 'COLLAPSING') {
         const keepAwake = state.phase === 'BREATH_CHECK' || state.phase === 'DROPPING';
-        physics.step(dt, { keepAwake });
+        physics.step(physDt, { keepAwake });
         scene3d.syncPhysicsMeshes();
 
         // 25Hz 广播所有刚体快照给观战端
@@ -1531,8 +1743,8 @@
       }
 
       if (state.phase === 'DROPPING') {
-        state.dropElapsed += dt;
-        if (!checkFailureConditions(dt)) {
+        state.dropElapsed += physDt;
+        if (!checkFailureConditions(physDt)) {
           const cur = state.currentDropEntry;
           if (cur && (cur.hasCollided || state.dropElapsed > 1.25)) {
             state.phase = 'BREATH_CHECK';
@@ -1542,8 +1754,8 @@
           }
         }
       } else if (state.phase === 'BREATH_CHECK') {
-        state.breathTotalElapsed += dt;
-        if (!checkFailureConditions(dt)) {
+        state.breathTotalElapsed += physDt;
+        if (!checkFailureConditions(physDt)) {
           const stats = physics.getAllMotionStats();
           const stable = stats.maxLin < SETTLE_LIN_VEL && stats.maxAng < SETTLE_ANG_VEL && stats.maxTiltDeg < TILT_LIMIT_DEG;
           if (stable) {
@@ -1553,7 +1765,7 @@
               window.DiceAudio.breathTick(state.breathElapsed / BREATH_REQUIRED_SEC);
             }
           } else {
-            state.breathElapsed = Math.max(0, state.breathElapsed - dt * 0.55);
+            state.breathElapsed = Math.max(0, state.breathElapsed - physDt * 0.55);
             state.lastBreathPulse = Math.min(state.lastBreathPulse, state.breathElapsed);
           }
           setBreathUI(true, Math.min(1, state.breathElapsed / BREATH_REQUIRED_SEC), !stable);
@@ -1576,9 +1788,9 @@
           }
         }
       } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0) {
-        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达/高空失重）
-        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb() || physics.zeroG);
-        physics.step(dt, { keepAwake: activeSpecial });
+        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达/高空失重/子弹时间）
+        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb() || physics.zeroG || state.bulletTime);
+        physics.step(physDt, { keepAwake: activeSpecial });
         scene3d.syncPhysicsMeshes();
         const aimStats = physics.getAllMotionStats();
         const aimMoving = activeSpecial || aimStats.maxLin > 0.02 || aimStats.maxAng > 0.05;
@@ -1590,7 +1802,7 @@
             breath: { visible: false }
           });
         }
-        checkFailureConditions(dt);
+        checkFailureConditions(physDt);
       }
     } else if (state.phase === 'COLLAPSING') {
       // 观战端同步等待 1.15s 散落画面演完再弹结算卡片
@@ -1913,6 +2125,19 @@
         spawnPraiseFloat('失重存活 +300!', 'milestone');
         window.DiceAudio.victoryChord();
         window.DiceAudio.playVoice('awesome');
+      } else if (data.kind === 'react_quench_lock') {
+        if (scene3d) scene3d.spawnReactionFx('quench_lock', pos);
+        window.DiceAudio.lavaCoolSound();
+        addScore(250, pos);
+        spawnPraiseFloat('淬火锁定 +250!', 'milestone');
+      } else if (data.kind === 'react_super_mag') {
+        if (scene3d) scene3d.spawnReactionFx('super_mag', pos);
+        window.DiceAudio.electricZapSound();
+        addScore(250, pos);
+        spawnPraiseFloat('超导吸合 +250!', 'milestone');
+      } else if (data.kind === 'react_super_bounce') {
+        if (scene3d) scene3d.spawnReactionFx('super_bounce', pos);
+        window.DiceAudio.superBoingSound();
       }
     });
 
@@ -2195,6 +2420,11 @@
       }
     });
 
+    const btnDevilAccept = $('btn-devil-accept');
+    const btnDevilDecline = $('btn-devil-decline');
+    if (btnDevilAccept) btnDevilAccept.addEventListener('click', () => { window.DiceAudio.tick(); closeDevilContractModal(true); });
+    if (btnDevilDecline) btnDevilDecline.addEventListener('click', () => { window.DiceAudio.tick(); closeDevilContractModal(false); });
+
     // 联机房间抽屉
     $('btn-room-pill').addEventListener('click', () => {
       renderRoomSheet();
@@ -2473,6 +2703,36 @@
           window.DiceAudio.glassShatterSound();
           showToast('💥 脆弱玻璃骰碎裂塌方！');
           emitSpecial('glass_shattered', { id: entry.id, pos: pos ? [pos.x, pos.y, pos.z] : null });
+        },
+        onElementReaction: (ev) => {
+          if (!ev) return;
+          const pos = ev.pos;
+          if (scene3d) scene3d.spawnReactionFx(ev.kind, pos);
+          if (ev.kind === 'quench_lock') {
+            if (ev.lower && ev.lower.config && ev.lower.config.id === 'lava' && scene3d) scene3d.triggerLavaCooled(ev.lower.id, pos);
+            if (ev.upper && ev.upper.config && ev.upper.config.id === 'lava' && scene3d) scene3d.triggerLavaCooled(ev.upper.id, pos);
+            window.DiceAudio.lavaCoolSound();
+            addScore(250, pos);
+            spawnPraiseFloat('淬火锁定 +250!', 'milestone');
+            showToast('🌋🧊 元素反应「淬火锁定」！双骰摩擦飙升 +250 分！');
+            emitSpecial('react_quench_lock', { pos: pos ? [pos.x, pos.y, pos.z] : null });
+          } else if (ev.kind === 'super_mag') {
+            window.DiceAudio.electricZapSound();
+            addScore(250, pos);
+            spawnPraiseFloat('超导吸合 +250!', 'milestone');
+            showToast('🧲⚙️ 元素反应「超导吸合」！自动拉正重心 +250 分！');
+            emitSpecial('react_super_mag', { pos: pos ? [pos.x, pos.y, pos.z] : null });
+          } else if (ev.kind === 'super_bounce') {
+            if (scene3d) {
+              if (ev.lower) scene3d.triggerSquash(ev.lower.id, 1.5);
+              if (ev.upper) scene3d.triggerSquash(ev.upper.id, 1.6);
+            }
+            window.DiceAudio.superBoingSound();
+            state.pendingSuperBounceBonus = true;
+            showToast('🍮🌀 元素反应「超级弹射」！稳住即得 +150 分！');
+            emitSpecial('react_super_bounce', { pos: pos ? [pos.x, pos.y, pos.z] : null });
+          }
+          updateHudUI();
         },
         onZeroGPhase: (phase) => {
           const stEl = $('stage-wrap');

@@ -2897,3 +2897,510 @@ button.room-pill:active {
   border-color: rgba(255, 245, 210, 0.95) !important;
   color: #5c3a06 !important;
 }
+
+/* =====================================================================
+ * 珍珠白陶瓷轻奢风 — 抽屉、联机弹窗、恶魔契约、结算卡、连击与单条播报
+ * ===================================================================== */
+:root {
+  --pearl-panel-bg: linear-gradient(180deg, #FAFBFD 0%, #EEF2F7 100%);
+  --pearl-field-bg: #F6F8FC;
+  --pearl-card-bg: #FFFFFF;
+  --pearl-rule-bg: #F0F5FC;
+  --pearl-slate: #4A5A75;
+  --pearl-muted: #7A89A3;
+  --pearl-line-subtle: rgba(18, 30, 54, 0.09);
+  --royal-blue-bg: linear-gradient(180deg, #2B58DE 0%, #1B40B8 100%);
+  --royal-blue-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.35),
+    0 6px 16px rgba(27, 64, 184, 0.34);
+  --burgundy-bg: linear-gradient(180deg, #9B233A 0%, #6F1224 100%);
+  --burgundy-ink: #9B2C3E;
+  --backdrop-midnight: rgba(6, 14, 34, 0.58);
+}
+
+/* 统一遮罩层：深午夜蓝半透明毛玻璃 */
+.drawer-backdrop,
+.sheet-backdrop,
+.devil-backdrop,
+.victory-backdrop,
+.poster-modal {
+  background: var(--backdrop-midnight) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+
+/* 一、「设置与规则」右侧珍珠白陶瓷抽屉 */
+.glass-drawer {
+  background: var(--pearl-panel-bg) !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.9) !important;
+  box-shadow: -12px 0 36px rgba(4, 10, 26, 0.32) !important;
+  color: var(--pearl-ink) !important;
+}
+
+.sheet-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--pearl-line-subtle) !important;
+}
+
+.sheet-title {
+  color: var(--pearl-ink) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.02em;
+}
+
+.sheet-close {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 50% !important;
+  border: 1px solid rgba(18, 30, 54, 0.1) !important;
+  background: linear-gradient(180deg, #FFFFFF 0%, #EDF1F7 100%) !important;
+  color: var(--pearl-slate) !important;
+  box-shadow: 0 2px 6px rgba(15, 28, 58, 0.08) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.drawer-label {
+  color: var(--pearl-muted) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em;
+}
+
+/* 浅冰蓝灰内嵌瓷片输入框 */
+#input-drawer-nick,
+#input-sheet-nick,
+#input-join-code,
+#input-quick-chat {
+  background: var(--pearl-field-bg) !important;
+  border: 1px solid rgba(18, 30, 54, 0.12) !important;
+  border-radius: 14px !important;
+  color: var(--pearl-ink) !important;
+  box-shadow: inset 0 1px 3px rgba(15, 28, 58, 0.05) !important;
+}
+
+#input-drawer-nick::placeholder,
+#input-sheet-nick::placeholder,
+#input-join-code::placeholder,
+#input-quick-chat::placeholder {
+  color: #93A1B8 !important;
+}
+
+/* 设置页「保存」按钮：皇家宝石蓝陶瓷渐变胶囊 */
+#btn-drawer-nick-save {
+  background: var(--royal-blue-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  color: #FFFFFF !important;
+  border-radius: 14px !important;
+  font-weight: 600 !important;
+  box-shadow: var(--royal-blue-shadow) !important;
+}
+
+/* 游戏规则：浅冰蓝灰内嵌卡片 */
+.rule-list {
+  background: var(--pearl-rule-bg) !important;
+  border: 1px solid rgba(27, 64, 184, 0.1) !important;
+  border-radius: 16px !important;
+  padding: 13px 14px !important;
+  color: var(--pearl-slate) !important;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.8) !important;
+}
+
+.rule-item {
+  color: var(--pearl-slate) !important;
+  font-size: 12.5px !important;
+  line-height: 1.62 !important;
+}
+
+.rule-item b {
+  color: var(--pearl-ink) !important;
+}
+
+/* 独立白瓷圆角卡片行（音效 / 清空纪录） */
+.drawer-row-btn {
+  background: var(--pearl-card-bg) !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  border-radius: 16px !important;
+  color: var(--pearl-ink) !important;
+  font-weight: 600 !important;
+  padding: 13px 14px !important;
+  box-shadow: 0 3px 10px rgba(15, 28, 58, 0.06) !important;
+}
+
+.drawer-pill-val {
+  background: #EDF1F7 !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  color: var(--pearl-slate) !important;
+  padding: 3px 12px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
+.drawer-pill-val.is-on {
+  background: var(--royal-blue-bg) !important;
+  border-color: transparent !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 2px 8px rgba(27, 64, 184, 0.28) !important;
+}
+
+/* 二、「多人联机 · 轮流叠塔」大圆角珍珠白陶瓷底部抽屉 */
+.glass-sheet {
+  background: var(--pearl-panel-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
+  border-bottom: none !important;
+  border-radius: 28px 28px 0 0 !important;
+  box-shadow: 0 -10px 36px rgba(4, 10, 26, 0.34) !important;
+  color: var(--pearl-ink) !important;
+  padding-top: 10px !important;
+}
+
+.sheet-drag-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(18, 30, 54, 0.16);
+  margin: 0 auto 10px;
+}
+
+/* 动物头像洁白陶瓷环 + 选中态皇家宝石蓝细环 */
+.av-chip {
+  background: #FFFFFF !important;
+  border: 1.5px solid rgba(18, 30, 54, 0.08) !important;
+  box-shadow: 0 2px 8px rgba(15, 28, 58, 0.08) !important;
+  transition: transform 0.15s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.av-chip.active {
+  background: #FFFFFF !important;
+  border: 2px solid #2B58DE !important;
+  box-shadow: 0 0 0 3px rgba(43, 88, 222, 0.16), 0 3px 10px rgba(27, 64, 184, 0.18) !important;
+}
+
+/* 联机主按钮：皇家宝石蓝陶瓷渐变胶囊 */
+.sheet-primary-btn {
+  background: var(--royal-blue-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 16px !important;
+  color: #FFFFFF !important;
+  font-weight: 700 !important;
+  box-shadow: var(--royal-blue-shadow) !important;
+}
+
+/* 联机「加入」与次按钮：磨砂珍珠银白陶瓷胶囊 */
+.sheet-gold-btn,
+.sheet-sub-btn {
+  background: linear-gradient(180deg, #FFFFFF 0%, #EBF0F7 100%) !important;
+  border: 1px solid rgba(18, 30, 54, 0.12) !important;
+  border-radius: 14px !important;
+  color: var(--pearl-ink) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 3px 10px rgba(15, 28, 58, 0.08) !important;
+}
+
+.room-code-card {
+  background: var(--pearl-rule-bg) !important;
+  border: 1px solid rgba(27, 64, 184, 0.14) !important;
+  border-radius: 16px !important;
+}
+
+.sheet-room-code {
+  color: #1B40B8 !important;
+}
+
+.seat-row {
+  background: #FFFFFF !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  color: var(--pearl-ink) !important;
+  border-radius: 12px !important;
+}
+
+.seat-tag {
+  background: #EDF2FC !important;
+  color: #1B40B8 !important;
+}
+
+.sheet-wait-hint,
+.rule-tip {
+  background: var(--pearl-rule-bg) !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  color: var(--pearl-slate) !important;
+}
+
+/* 联机回合栏 & 快捷喊话同步珍珠白 + 皇家蓝 */
+.online-turn-bar {
+  background: rgba(250, 252, 255, 0.90) !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
+  color: var(--pearl-ink) !important;
+  box-shadow: var(--pearl-frosted-shadow) !important;
+}
+
+.online-turn-text {
+  color: var(--pearl-ink) !important;
+}
+
+.turn-seat-chip {
+  background: rgba(18, 30, 54, 0.06) !important;
+  color: var(--pearl-slate) !important;
+  border-color: transparent !important;
+}
+
+.turn-seat-chip.is-active {
+  background: var(--royal-blue-bg) !important;
+  color: #FFFFFF !important;
+}
+
+.turn-timer-badge {
+  background: #EDF2FC !important;
+  color: #1B40B8 !important;
+}
+
+.turn-timer-badge.is-urgent {
+  background: rgba(155, 44, 62, 0.14) !important;
+  color: var(--burgundy-ink) !important;
+}
+
+.quick-chat-popover,
+.poster-dialog {
+  background: var(--pearl-panel-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
+  color: var(--pearl-ink) !important;
+  box-shadow: 0 12px 36px rgba(4, 10, 26, 0.32) !important;
+}
+
+.quick-chat-chip {
+  background: #FFFFFF !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  color: var(--pearl-ink) !important;
+}
+
+#btn-send-chat {
+  background: var(--royal-blue-bg) !important;
+  color: #FFFFFF !important;
+  border-radius: 12px !important;
+}
+
+.poster-hint {
+  color: var(--pearl-slate) !important;
+}
+
+/* 三、「恶魔契约」珍珠白陶瓷弹窗（对标参考图 1） */
+.devil-card {
+  background: var(--pearl-panel-bg) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.94) !important;
+  border-radius: 24px !important;
+  box-shadow: 0 18px 48px rgba(4, 10, 26, 0.42) !important;
+  color: var(--pearl-ink) !important;
+}
+
+.devil-badge {
+  background: rgba(155, 44, 62, 0.10) !important;
+  border: 1px solid rgba(155, 44, 62, 0.24) !important;
+  color: var(--burgundy-ink) !important;
+}
+
+.devil-title {
+  color: var(--pearl-ink) !important;
+  text-shadow: none !important;
+}
+
+.devil-desc {
+  color: var(--pearl-slate) !important;
+}
+
+.devil-desc strong {
+  color: var(--burgundy-ink) !important;
+}
+
+.devil-btn-accept {
+  background: var(--burgundy-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 6px 18px rgba(111, 18, 36, 0.34) !important;
+}
+
+.devil-btn-decline {
+  background: linear-gradient(180deg, #FFFFFF 0%, #EBF0F7 100%) !important;
+  border: 1px solid rgba(18, 30, 54, 0.12) !important;
+  color: var(--pearl-ink) !important;
+  box-shadow: 0 4px 12px rgba(15, 28, 58, 0.08) !important;
+}
+
+/* 四、「骰塔倒塌」珍珠白陶瓷结算卡片（对标参考图 2） */
+.victory-card {
+  background: var(--pearl-panel-bg) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.94) !important;
+  border-radius: 26px !important;
+  box-shadow: 0 20px 52px rgba(4, 10, 26, 0.44) !important;
+  color: var(--pearl-ink) !important;
+}
+
+.victory-glow {
+  display: none !important;
+}
+
+.victory-emblem {
+  background: #FFFFFF !important;
+  border: 2px solid rgba(230, 214, 185, 0.65) !important;
+  box-shadow: 0 4px 14px rgba(15, 28, 58, 0.12) !important;
+}
+
+.victory-title {
+  color: var(--pearl-ink) !important;
+  text-shadow: none !important;
+}
+
+.rank-badge {
+  background: #E8F0FC !important;
+  border: 1px solid rgba(27, 64, 184, 0.16) !important;
+  color: #1B40B8 !important;
+  box-shadow: none !important;
+}
+
+.result-score-k,
+.victory-sub {
+  color: var(--pearl-muted) !important;
+}
+
+.result-score-v {
+  color: var(--pearl-ink) !important;
+  text-shadow: none !important;
+}
+
+.score-new-badge {
+  background: var(--royal-blue-bg) !important;
+  color: #FFFFFF !important;
+}
+
+.victory-verdict {
+  background: var(--pearl-rule-bg) !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  color: var(--pearl-slate) !important;
+  border-radius: 999px !important;
+  padding: 6px 14px !important;
+}
+
+.culprit-chip {
+  background: rgba(155, 44, 62, 0.09) !important;
+  border: 1px solid rgba(155, 44, 62, 0.24) !important;
+  color: var(--burgundy-ink) !important;
+}
+
+.sum-chip {
+  background: #FFFFFF !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 2px 8px rgba(15, 28, 58, 0.05) !important;
+}
+
+.sum-k {
+  color: var(--pearl-muted) !important;
+}
+
+.sum-v {
+  color: var(--pearl-ink) !important;
+}
+
+.gameover-dice-list {
+  background: var(--pearl-rule-bg) !important;
+  border: 1px solid rgba(18, 30, 54, 0.08) !important;
+  border-radius: 14px !important;
+  padding: 10px 12px !important;
+}
+
+.victory-primary-btn {
+  background: var(--royal-blue-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  border-radius: 999px !important;
+  color: #FFFFFF !important;
+  font-weight: 700 !important;
+  box-shadow: var(--royal-blue-shadow) !important;
+}
+
+/* 五、全局连续播报 / 连击 / 事件飘字：珍珠白磨砂单行细胶囊（严格单条替换） */
+.combo-badge {
+  background: rgba(250, 252, 255, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  color: var(--pearl-ink) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  padding: 3px 10px !important;
+  border-radius: 999px !important;
+  box-shadow: var(--pearl-frosted-shadow) !important;
+  text-shadow: none !important;
+}
+
+.toast-host {
+  top: calc(96px + env(safe-area-inset-top, 0px)) !important;
+  gap: 0 !important;
+}
+
+.dice-toast {
+  background: rgba(250, 252, 255, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  color: var(--pearl-ink) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  padding: 7px 15px !important;
+  border-radius: 999px !important;
+  box-shadow: 0 6px 20px rgba(5, 12, 30, 0.26), inset 0 1px 2px rgba(255, 255, 255, 0.95) !important;
+  text-shadow: none !important;
+  max-width: calc(100vw - 36px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.dice-toast.toast-positive {
+  color: #1B40B8 !important;
+  border-color: rgba(43, 88, 222, 0.28) !important;
+}
+
+.dice-toast.toast-danger {
+  color: var(--burgundy-ink) !important;
+  border-color: rgba(155, 44, 62, 0.28) !important;
+}
+
+.dice-toast.is-leaving {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.zerog-pill,
+.devil-pill,
+.bullet-time-pill,
+.ufo-warn-arrow {
+  background: rgba(250, 252, 255, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  color: var(--pearl-ink) !important;
+  box-shadow: var(--pearl-frosted-shadow) !important;
+  text-shadow: none !important;
+}
+
+.bullet-time-pill,
+.ufo-warn-arrow,
+.devil-pill {
+  color: var(--burgundy-ink) !important;
+  border-color: rgba(155, 44, 62, 0.28) !important;
+}
+
+.zerog-pill {
+  color: #1B40B8 !important;
+  border-color: rgba(43, 88, 222, 0.26) !important;
+}
+
+.record-banner {
+  background: linear-gradient(180deg, #FFFFFF 0%, #EEF4FF 100%) !important;
+  border: 1.5px solid rgba(43, 88, 222, 0.35) !important;
+  color: #1B40B8 !important;
+  text-shadow: none !important;
+  box-shadow: 0 8px 24px rgba(5, 12, 30, 0.28) !important;
+}

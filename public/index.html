@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="apple-touch-icon" href="assets/logo.png" />
   <title>来一局 · 3D 叠骰子</title>
-  <link rel="stylesheet" href="css/stack.css" />
+  <link rel="stylesheet" href="css/stack.css?v=202603" />
 </head>
 <body>
   <div id="app-root">
@@ -177,9 +177,10 @@
       </div>
     </div>
 
-    <!-- 多人联机房间抽屉（复用【大话骰】房间创建/加入/座位/邀请流程） -->
+    <!-- 多人联机房间抽屉（珍珠白陶瓷底部弹窗） -->
     <div id="room-sheet" class="sheet-backdrop hidden">
       <div class="glass-sheet scrollable-sheet">
+        <div class="sheet-drag-handle" aria-hidden="true"></div>
         <div class="sheet-head">
           <span id="room-sheet-title" class="sheet-title">多人联机 · 轮流叠塔</span>
           <button id="btn-room-sheet-close" class="sheet-close" type="button">✕</button>
@@ -249,43 +250,12 @@
         <div class="drawer-section">
           <button id="btn-drawer-sound" class="drawer-row-btn" type="button">
             <span>骨瓷碰撞音效</span>
-            <span id="drawer-sound-val" class="drawer-pill-val">开</span>
+            <span id="drawer-sound-val" class="drawer-pill-val is-on">开</span>
           </button>
           <button id="btn-drawer-reset-best" class="drawer-row-btn" type="button">
             <span>清空本地最高纪录</span>
             <span id="drawer-best-val" class="drawer-pill-val">0 层</span>
           </button>
-        </div>
-
-        <div class="drawer-section">
-          <div class="drawer-label">物理状态（Rapier3D 圆角倒角）</div>
-          <div class="stat-grid">
-            <div class="stat-box">
-              <span class="stat-k">当前骰型</span>
-              <span class="stat-v" id="diag-dice-type">普通骨瓷骰</span>
-            </div>
-            <div class="stat-box">
-              <span class="stat-k">摩擦 / 弹性</span>
-              <span class="stat-v">0.45 / 0.08</span>
-            </div>
-            <div class="stat-box">
-              <span class="stat-k">手抖幅度</span>
-              <span class="stat-v" id="diag-tremor">0.008</span>
-            </div>
-            <div class="stat-box">
-              <span class="stat-k">当前倾角</span>
-              <span class="stat-v" id="diag-tilt">0.0°</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="drawer-section">
-          <div class="drawer-label">预留外力 / 互动接口测试</div>
-          <div class="ext-btn-row">
-            <button id="btn-test-shake" class="sheet-sub-btn" type="button">震动桌面</button>
-            <button id="btn-test-wind" class="sheet-sub-btn" type="button">吹一阵风</button>
-          </div>
-          <div class="rule-tip">后续可在 <code>dice-config.js</code> 扩展重铁/冰块/橡胶/偏心骰，或通过 <code>stack_interact</code> 扩展干扰拍桌技能。</div>
         </div>
       </aside>
     </div>
@@ -390,13 +360,13 @@
   <script src="libs/three.min.js"></script>
   <script src="libs/rapier.min.js"></script>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="js/dice-config.js"></script>
-  <script src="js/dice-audio.js"></script>
-  <script src="js/dice-physics.js"></script>
-  <script src="js/stack-scene.js"></script>
-  <script src="js/stack-app.js"></script>
+  <script src="js/dice-config.js?v=202603"></script>
+  <script src="js/dice-audio.js?v=202603"></script>
+  <script src="js/dice-physics.js?v=202603"></script>
+  <script src="js/stack-scene.js?v=202603"></script>
+  <script src="js/stack-app.js?v=202603"></script>
   <script src="libs/qrcode.min.js" defer></script>
-  <script src="js/dice-poster.js" defer></script>
-  <script src="js/dice-voice.js" defer></script>
+  <script src="js/dice-poster.js?v=202603" defer></script>
+  <script src="js/dice-voice.js?v=202603" defer></script>
 </body>
 </html>

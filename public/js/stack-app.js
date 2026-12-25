@@ -73,14 +73,29 @@
     `;
   }
 
+  let _toastClearTimer = null;
   function showToast(msg) {
     const host = $('toast-host');
-    if (!host) return;
+    if (!host || !msg) return;
+    if (_toastClearTimer) {
+      clearTimeout(_toastClearTimer);
+      _toastClearTimer = null;
+    }
+    const text = String(msg);
+    const isDanger = /⛈️|💥|💣|倒塌|碎裂|裂纹|炸|超时|失败|警告|落雷|飞碟|撞偏|跌破|失衡/.test(text);
+    const isPositive = !isDanger && /✨|🎉|💚|🏆|神之一手|赏金|突破|达成|稳住|吸雷|击落|连击|救场/.test(text);
+    host.innerHTML = '';
     const el = document.createElement('div');
-    el.className = 'dice-toast';
-    el.textContent = msg;
+    el.className = 'dice-toast' + (isDanger ? ' toast-danger' : (isPositive ? ' toast-positive' : ''));
+    el.textContent = text;
     host.appendChild(el);
-    setTimeout(() => el.remove(), 2200);
+    _toastClearTimer = setTimeout(() => {
+      el.classList.add('is-leaving');
+      setTimeout(() => {
+        if (el.parentNode) el.remove();
+      }, 220);
+      _toastClearTimer = null;
+    }, 2100);
   }
 
   function showSpeechBubble(text, senderName = '', senderAvatar = '') {
@@ -482,7 +497,7 @@
     if (badge) {
       if (state.perfectCombo >= 1 && state.phase !== 'WAITING_ROOM' && state.phase !== 'GAMEOVER') {
         const mult = Math.min(5, state.perfectCombo);
-        badge.textContent = `🔥 x${mult}`;
+        badge.textContent = `🔥 x${mult} 连击`;
         badge.classList.remove('hidden');
       } else {
         badge.classList.add('hidden');
@@ -1357,7 +1372,11 @@
       soundBtn.textContent = muted ? '🔇' : '🔊';
       soundBtn.classList.toggle('is-muted', muted);
     }
-    $('drawer-sound-val').textContent = muted ? '关' : '开';
+    const drawerSoundVal = $('drawer-sound-val');
+    if (drawerSoundVal) {
+      drawerSoundVal.textContent = muted ? '关' : '开';
+      drawerSoundVal.classList.toggle('is-on', !muted);
+    }
 
     const dropBtn = $('btn-drop');
     if (state.isOverview) {
@@ -1451,11 +1470,13 @@
     updateTableSlapUI();
     updateModeSegUI();
 
-    if (scene3d) {
-      $('diag-tremor').textContent = scene3d.getCurrentTremorAmplitude().toFixed(3);
+    const diagTremor = $('diag-tremor');
+    if (scene3d && diagTremor) {
+      diagTremor.textContent = scene3d.getCurrentTremorAmplitude().toFixed(3);
     }
     const cfg = state.currentDieConfig || window.DiceConfigRegistry.getDiceConfig();
-    $('diag-dice-type').textContent = cfg.name;
+    const diagType = $('diag-dice-type');
+    if (diagType) diagType.textContent = cfg.name;
     updateMaterialPill(cfg);
   }
 
@@ -3007,27 +3028,33 @@
       updateHudUI();
       showToast('已清空本地最高纪录');
     });
-    $('btn-test-shake').addEventListener('click', () => {
-      drawer.classList.add('hidden');
-      if (state.mode === 'online' && state.socket) {
-        state.socket.emit('stack_interact', { type: 'TABLE_SLAP', data: { intensity: 0.9 } });
-      } else if (physics.diceEntries.length > 0) {
-        physics.triggerTableShake(1.0, 480);
-        showToast('已触发桌面震动（triggerTableShake）');
-      }
-    });
-    $('btn-test-wind').addEventListener('click', () => {
-      drawer.classList.add('hidden');
-      if (state.mode === 'online' && state.socket) {
-        state.socket.emit('stack_interact', { type: 'WIND_GUST', data: { dir: { x: 1, y: 0, z: 0.2 } } });
-      } else if (physics.diceEntries.length > 0) {
-        const wDir = { x: 1, y: 0, z: 0.25 };
-        physics.applyWind(wDir, 0.22, 1500);
-        if (scene3d) scene3d.triggerWindEffect(wDir, 1500);
-        window.DiceAudio.windSound(1500);
-        showToast('已触发侧风（applyWind）');
-      }
-    });
+    const testShakeBtn = $('btn-test-shake');
+    if (testShakeBtn) {
+      testShakeBtn.addEventListener('click', () => {
+        drawer.classList.add('hidden');
+        if (state.mode === 'online' && state.socket) {
+          state.socket.emit('stack_interact', { type: 'TABLE_SLAP', data: { intensity: 0.9 } });
+        } else if (physics.diceEntries.length > 0) {
+          physics.triggerTableShake(1.0, 480);
+          showToast('已触发桌面震动');
+        }
+      });
+    }
+    const testWindBtn = $('btn-test-wind');
+    if (testWindBtn) {
+      testWindBtn.addEventListener('click', () => {
+        drawer.classList.add('hidden');
+        if (state.mode === 'online' && state.socket) {
+          state.socket.emit('stack_interact', { type: 'WIND_GUST', data: { dir: { x: 1, y: 0, z: 0.2 } } });
+        } else if (physics.diceEntries.length > 0) {
+          const wDir = { x: 1, y: 0, z: 0.25 };
+          physics.applyWind(wDir, 0.22, 1500);
+          if (scene3d) scene3d.triggerWindEffect(wDir, 1500);
+          window.DiceAudio.windSound(1500);
+          showToast('已触发侧风');
+        }
+      });
+    }
 
     window.addEventListener('keydown', (e) => {
       if (e.target && e.target.tagName === 'INPUT') return;

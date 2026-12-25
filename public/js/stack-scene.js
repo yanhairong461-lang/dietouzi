@@ -920,6 +920,44 @@
       this.scene.add(this.diceRoot);
     }
 
+    _getSplitWoodMetalTex() {
+      if (this._splitWoodMetalTex) return this._splitWoodMetalTex;
+      const THREE = window.THREE;
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext('2d');
+      // 左半边(-X)：浅色暖木纹
+      const woodGrad = g.createLinearGradient(0, 0, 128, 256);
+      woodGrad.addColorStop(0, '#e3c396');
+      woodGrad.addColorStop(0.5, '#d4ab74');
+      woodGrad.addColorStop(1, '#c79a61');
+      g.fillStyle = woodGrad;
+      g.fillRect(0, 0, 128, 256);
+      g.strokeStyle = 'rgba(130, 82, 34, 0.18)';
+      g.lineWidth = 2;
+      for (let x = 14; x < 124; x += 18) {
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.bezierCurveTo(x + 4, 85, x - 4, 170, x + 2, 256);
+        g.stroke();
+      }
+      // 右半边(+X)：暗黑拉丝金属
+      const metGrad = g.createLinearGradient(128, 0, 256, 256);
+      metGrad.addColorStop(0, '#3a4556');
+      metGrad.addColorStop(0.5, '#222a36');
+      metGrad.addColorStop(1, '#191f2a');
+      g.fillStyle = metGrad;
+      g.fillRect(128, 0, 128, 256);
+      // 中缝香槟金细线，一眼分清轻重两侧
+      g.fillStyle = '#e6c278';
+      g.fillRect(126, 0, 4, 256);
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      this._splitWoodMetalTex = tex;
+      return tex;
+    }
+
     getMaterialSetForConfig(cfg) {
       const THREE = window.THREE;
       const id = cfg.id || 'normal';
@@ -927,14 +965,36 @@
         return this._materialCache.get(id);
       }
       const ap = cfg.appearance || {};
+      const splitTex = ap.splitWoodMetal ? this._getSplitWoodMetalTex() : null;
       const bodyMats = this.faceTextures.map(({ map, normalMap }, faceIdx) => {
+        // BoxGeometry 面顺序: 0:+X(右/重金属), 1:-X(左/轻木), 2:+Y, 3:-Y, 4:+Z, 5:-Z
+        let faceColor = ap.bodyColor != null ? ap.bodyColor : 0xf8f6f2;
+        let faceMap = map;
+        let faceMetal = ap.metalness != null ? ap.metalness : 0.0;
+        let faceRough = ap.roughness != null ? ap.roughness : 0.11;
+        if (ap.dualTone && faceIdx % 2 === 1 && ap.bodyColor2 != null) {
+          faceColor = ap.bodyColor2;
+        } else if (ap.splitWoodMetal) {
+          if (faceIdx === 0) {
+            faceColor = ap.metalHalfColor != null ? ap.metalHalfColor : 0x2c3442;
+            faceMetal = 0.88;
+            faceRough = 0.24;
+          } else if (faceIdx === 1) {
+            faceColor = ap.bodyColor != null ? ap.bodyColor : 0xd8b384;
+            faceMetal = 0.04;
+            faceRough = 0.56;
+          } else {
+            faceColor = 0xffffff;
+            faceMap = splitTex;
+          }
+        }
         return new THREE.MeshPhysicalMaterial({
-          map,
-          color: new THREE.Color(ap.dualTone && faceIdx % 2 === 1 && ap.bodyColor2 != null ? ap.bodyColor2 : (ap.bodyColor != null ? ap.bodyColor : 0xf8f6f2)).convertSRGBToLinear(),
+          map: faceMap,
+          color: new THREE.Color(faceColor).convertSRGBToLinear(),
           normalMap,
           normalScale: new THREE.Vector2(0.65, 0.65),
-          roughness: ap.roughness != null ? ap.roughness : 0.11,
-          metalness: ap.metalness != null ? ap.metalness : 0.0,
+          roughness: faceRough,
+          metalness: faceMetal,
           clearcoat: ap.clearcoat != null ? ap.clearcoat : 1.0,
           clearcoatRoughness: ap.clearcoatRoughness != null ? ap.clearcoatRoughness : 0.03,
           ior: ap.ior != null ? ap.ior : 1.56,
@@ -980,17 +1040,27 @@
 
     createDieMesh(cfg) {
       const THREE = window.THREE;
-      const mats = this.getMaterialSetForConfig(cfg || window.DiceConfigRegistry.getDiceConfig('normal'));
-      const apx = (cfg && cfg.appearance) || {};
+      const safeCfg = cfg || window.DiceConfigRegistry.getDiceConfig('normal');
+      const mats = this.getMaterialSetForConfig(safeCfg);
+      const apx = safeCfg.appearance || {};
       let bodyMats = mats.bodyMats;
-      if (apx.dynamicGlow) {
+      if (apx.dynamicGlow || apx.lavaGlow) {
         bodyMats = mats.bodyMats.map((m) => m.clone());
       }
       const mesh = new THREE.Mesh(this.dieGeom, bodyMats);
+      const baseScale = safeCfg.scale || 1.0;
+      mesh.userData.baseScale = baseScale;
+      if (baseScale !== 1.0) {
+        mesh.scale.setScalar(baseScale);
+      }
       if (apx.dynamicGlow) {
         mesh.userData.glowMats = bodyMats;
         if (!this._glowMeshes) this._glowMeshes = [];
         this._glowMeshes.push(mesh);
+      }
+      if (apx.lavaGlow) {
+        mesh.userData.lavaMats = bodyMats;
+        mesh.userData.lavaCoolProgress = 0; // 0 = 红热岩浆, 1 = 黑曜石
       }
       if (apx.rings) {
         if (!this._ringGeo) this._ringGeo = new THREE.TorusGeometry(0.5, 0.02, 8, 28);
@@ -1003,6 +1073,23 @@
           ring.position.y = ry;
           mesh.add(ring);
         }
+      }
+      if (apx.gyroRing) {
+        if (!this._gyroRingGeo) this._gyroRingGeo = new THREE.TorusGeometry(0.56, 0.028, 10, 32);
+        if (!this._gyroRingMat) {
+          this._gyroRingMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(apx.ringColor || 0x38f2ff).convertSRGBToLinear(),
+            emissive: new THREE.Color(0x00d8ff).convertSRGBToLinear(),
+            emissiveIntensity: 0.9,
+            metalness: 0.85,
+            roughness: 0.18
+          });
+        }
+        const gRing = new THREE.Mesh(this._gyroRingGeo, this._gyroRingMat);
+        gRing.rotation.x = Math.PI / 2;
+        mesh.add(gRing);
+        if (!this._gyroRings) this._gyroRings = [];
+        this._gyroRings.push(gRing);
       }
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -1108,9 +1195,11 @@
       }
       const cfg = options.config || window.DiceConfigRegistry.getDiceConfig('normal');
       this.hoverConfig = cfg;
+      this.hoverDieScale = cfg.scale || 1.0;
+      this.hoverDieHalf = DIE_HALF * this.hoverDieScale;
       this.hoverLevel = options.level || 1;
       this.hoverTargetSurfaceY = options.surfaceY || 0;
-      this.hoverBaseY = this.hoverTargetSurfaceY + DIE_HALF + DROP_GAP;
+      this.hoverBaseY = this.hoverTargetSurfaceY + this.hoverDieHalf + DROP_GAP;
 
       // 悬空起始水平位置继承上一颗塔顶中心（轻微偏离迫使玩家手动校对）
       const startX = clamp(options.startX || 0, -2.4, 2.4);
@@ -1182,8 +1271,12 @@
       let maxTopY = 0;
       for (let i = 0; i < physicsEntries.length; i++) {
         const entry = physicsEntries[i];
-        this.addDynamicDieMesh(entry);
-        const topY = entry.body.translation().y + DIE_HALF;
+        const node = this.addDynamicDieMesh(entry);
+        if (entry.lavaState === 'cooled' && node && node.mesh && node.mesh.userData.lavaMats) {
+          this._applyObsidianStyle(node.mesh.userData.lavaMats, 1.0);
+          node.mesh.userData.lavaCoolProgress = 1.0;
+        }
+        const topY = entry.body.translation().y + (entry.half || DIE_HALF);
         if (topY > maxTopY) maxTopY = topY;
       }
       this.setTowerFocusHeight(maxTopY);
@@ -1738,6 +1831,43 @@
       }
     }
 
+    // 熔岩石化骰冷却过渡（红热岩浆 → 暗黑微紫黑曜石 + 白烟蒸汽）
+    _applyObsidianStyle(mats, k) {
+      if (!mats) return;
+      const THREE = window.THREE;
+      const cHot = this._cLavaHot || (this._cLavaHot = new THREE.Color(0xff4b1a).convertSRGBToLinear());
+      const cCool = this._cLavaCool || (this._cLavaCool = new THREE.Color(0x1e152b).convertSRGBToLinear());
+      const eHot = this._eLavaHot || (this._eLavaHot = new THREE.Color(0xff3b08).convertSRGBToLinear());
+      const eCool = this._eLavaCool || (this._eLavaCool = new THREE.Color(0x4b1d78).convertSRGBToLinear());
+      const cCur = this._cLavaCur || (this._cLavaCur = new THREE.Color());
+      const eCur = this._eLavaCur || (this._eLavaCur = new THREE.Color());
+      cCur.copy(cHot).lerp(cCool, k);
+      eCur.copy(eHot).lerp(eCool, k);
+      for (let i = 0; i < mats.length; i++) {
+        mats[i].color.copy(cCur);
+        mats[i].emissive.copy(eCur);
+        mats[i].emissiveIntensity = 0.65 + (0.18 - 0.65) * k;
+        mats[i].roughness = 0.34 + (0.18 - 0.34) * k;
+      }
+    }
+
+    triggerLavaCooled(id, pos) {
+      const node = this.dynamicMeshes.find((n) => n.id === Number(id));
+      if (node && node.mesh && node.mesh.userData.lavaMats) {
+        node.lavaCoolAnim = { t: 0, dur: 0.65 };
+      }
+      const p = pos || (node ? node.mesh.position : null);
+      if (p) {
+        this._emitFx(p.x, p.y + 0.15, p.z, 12, {
+          color: [0.92, 0.94, 0.98],
+          speed: 0.75,
+          up: 1.4,
+          life: 0.95,
+          grav: -0.45
+        });
+      }
+    }
+
     triggerSquash(id, strength = 1) {
       const node = this.dynamicMeshes.find((n) => n.id === Number(id));
       if (!node) return;
@@ -1773,18 +1903,37 @@
         this.fxPoints.geometry.attributes.color.needsUpdate = true;
       }
 
-      // 果冻 Q 弹挤压拉伸
+      // 果冻 Q 弹挤压拉伸（兼容缩放尺寸）
       for (let i = 0; i < this.dynamicMeshes.length; i++) {
         const node = this.dynamicMeshes[i];
-        if (!node.sq) continue;
-        node.sq.t += dt;
-        if (node.sq.t > 0.7) {
-          node.mesh.scale.set(1, 1, 1);
-          node.sq = null;
-          continue;
+        const bs = (node.mesh.userData && node.mesh.userData.baseScale) || 1.0;
+        if (node.sq) {
+          node.sq.t += dt;
+          if (node.sq.t > 0.7) {
+            node.mesh.scale.set(bs, bs, bs);
+            node.sq = null;
+          } else {
+            const s = node.sq.amp * Math.exp(-7 * node.sq.t) * Math.cos(24 * node.sq.t);
+            node.mesh.scale.set(bs * (1 + s * 0.6), bs * (1 - s), bs * (1 + s * 0.6));
+          }
         }
-        const s = node.sq.amp * Math.exp(-7 * node.sq.t) * Math.cos(24 * node.sq.t);
-        node.mesh.scale.set(1 + s * 0.6, 1 - s, 1 + s * 0.6);
+        if (node.lavaCoolAnim && node.mesh.userData && node.mesh.userData.lavaMats) {
+          node.lavaCoolAnim.t += dt;
+          const k = Math.min(1, node.lavaCoolAnim.t / node.lavaCoolAnim.dur);
+          this._applyObsidianStyle(node.mesh.userData.lavaMats, k);
+          if (k >= 1) {
+            node.mesh.userData.lavaCoolProgress = 1;
+            node.lavaCoolAnim = null;
+          }
+        }
+      }
+
+      // 陀螺骰发光金属环缓慢自转
+      if (this._gyroRings && this._gyroRings.length) {
+        this._gyroRings = this._gyroRings.filter((r) => r.parent && r.parent.parent);
+        for (let i = 0; i < this._gyroRings.length; i++) {
+          this._gyroRings[i].rotation.z += dt * 2.4;
+        }
       }
 
       // 危楼重心预警：给晃动最剧烈且倾斜明显的骰子加红色边缘泛光
@@ -1922,8 +2071,10 @@
         this.hoverMesh.position.copy(this.hoverCurPos);
         this.hoverMesh.quaternion.copy(this.hoverCurQuat);
 
-        // 实时射线检测正下方最高接触面（已落骰子顶面或桌面底座 y = 0）
-        const dieBottomY = this.hoverCurPos.y - DIE_HALF;
+        // 实时射线检测正下方最高接触面（已落骰子顶面或桌面底座 y = 0），兼容 1.25x 与 0.72x 缩放
+        const curScale = this.hoverDieScale || 1.0;
+        const curHalf = this.hoverDieHalf || DIE_HALF;
+        const dieBottomY = this.hoverCurPos.y - curHalf;
         let contactY = 0;
         let hitCenterX = 0;
         let hitCenterZ = 0;
@@ -1943,11 +2094,13 @@
         }
         const sy = contactY + 0.01;
 
-        // 等大投影框与柔和阴影紧贴接触面（+0.01 防闪烁）
+        // 等大投影框与柔和阴影紧贴接触面（自动匹配巨无霸 1.25x / 迷你 0.72x 尺寸）
         const yaw = this.hoverYaw || 0;
         this.aimBoxGroup.position.set(this.hoverCurPos.x, sy, this.hoverCurPos.z);
         this.aimBoxGroup.rotation.y = yaw;
+        this.aimBoxGroup.scale.set(curScale, 1, curScale);
         this.aimShadowMesh.position.set(this.hoverCurPos.x, sy - 0.004, this.hoverCurPos.z);
+        this.aimShadowMesh.scale.set(curScale, curScale, 1);
 
         // 对齐中心时投影框轻微泛绿提示
         const alignDist = hasDieUnder
@@ -1964,7 +2117,7 @@
         // 4 条极细半透明垂直对齐虚线（待落骰底面四角 → 投影框四角）
         const cosY = Math.cos(yaw);
         const sinY = Math.sin(yaw);
-        const h = DIE_HALF;
+        const h = curHalf;
         const corners = [
           [-h, -h],
           [h, -h],

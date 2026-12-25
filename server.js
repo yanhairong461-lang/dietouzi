@@ -247,10 +247,36 @@ function computeTowerTopCenter(snapshot) {
 }
 
 // 【百变危楼】权重：普通骰 50%，8 种特殊骰各 6.25%
-const WILD_SPECIAL_IDS = ['ice', 'heavy_iron', 'jelly', 'glue', 'sponge', 'magnet', 'spring', 'chameleon'];
-function pickWildDiceConfigId() {
-  if (Math.random() < 0.5) return 'normal';
-  return WILD_SPECIAL_IDS[Math.floor(Math.random() * WILD_SPECIAL_IDS.length)];
+// 【百变危楼】14 种骰子权重与防连坑：普通 35%、救场 5 种共 30%、挑战 7 种共 30%、预警 5%
+const WILD_RESCUE_IDS = ['glue', 'sponge', 'gyro', 'jumbo', 'lava'];
+const WILD_CHALLENGE_IDS = ['ice', 'heavy_iron', 'jelly', 'magnet', 'spring', 'eccentric', 'mini'];
+const WILD_WEIGHTS = [
+  { id: 'normal', weight: 0.35 },
+  ...WILD_RESCUE_IDS.map((id) => ({ id, weight: 0.30 / WILD_RESCUE_IDS.length })),
+  ...WILD_CHALLENGE_IDS.map((id) => ({ id, weight: 0.30 / WILD_CHALLENGE_IDS.length })),
+  { id: 'chameleon', weight: 0.05 }
+];
+
+function pickWildDiceConfigId(history = []) {
+  const hist = Array.isArray(history) ? history : [];
+  const last1 = hist.length >= 1 ? hist[hist.length - 1] : null;
+  const last2 = hist.length >= 2 ? hist[hist.length - 2] : null;
+  const blockHeavyAfterMini = last1 === 'mini';
+  const blockChallengeStreak = last1 && last2 && WILD_CHALLENGE_IDS.includes(last1) && WILD_CHALLENGE_IDS.includes(last2);
+
+  const candidates = WILD_WEIGHTS.filter((item) => {
+    if (blockHeavyAfterMini && (item.id === 'heavy_iron' || item.id === 'jumbo')) return false;
+    if (blockChallengeStreak && WILD_CHALLENGE_IDS.includes(item.id)) return false;
+    return true;
+  });
+  const total = candidates.reduce((s, it) => s + it.weight, 0);
+  if (total <= 0) return 'normal';
+  let r = Math.random() * total;
+  for (let i = 0; i < candidates.length; i++) {
+    r -= candidates[i].weight;
+    if (r <= 0) return candidates[i].id;
+  }
+  return candidates[candidates.length - 1].id;
 }
 function createHoverSpec(match, gameMode = 'classic') {
   const level = match.stackedValues.length + 1;
@@ -260,14 +286,18 @@ function createHoverSpec(match, gameMode = 'classic') {
   const startX = Math.max(-2.4, Math.min(2.4, center.x + Math.cos(offA) * offR));
   const startZ = Math.max(-2.4, Math.min(2.4, center.z + Math.sin(offA) * offR));
 
+  if (!Array.isArray(match.wildHistory)) match.wildHistory = [];
   let configId = 'normal';
   if (gameMode === 'wild') {
-    if (match.forceNextConfigId) {
+    const last1 = match.wildHistory.length ? match.wildHistory[match.wildHistory.length - 1] : null;
+    if (match.forceNextConfigId && !(last1 === 'mini' && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
       configId = match.forceNextConfigId;
       match.forceNextConfigId = '';
     } else {
-      configId = pickWildDiceConfigId();
+      match.forceNextConfigId = '';
+      configId = pickWildDiceConfigId(match.wildHistory);
     }
+    match.wildHistory.push(configId);
   } else {
     match.forceNextConfigId = '';
   }
@@ -771,6 +801,20 @@ io.on('connection', (socket) => {
       fxId: Number(payload.fxId) || 0,
       fxCfg: sanitizeText(payload.fxCfg || '', 20),
       fxPos: Array.isArray(payload.fxPos) ? payload.fxPos.slice(0, 3).map((v) => Number(v) || 0) : null
+    });
+  });
+
+  socket.on('lava_cooled', (payload = {}) => {
+    const user = socketToUser.get(socket.id);
+    if (!user) return;
+    const room = rooms.get(tokenToRoom.get(user.token));
+    if (!room || !room.match) return;
+    const m = room.match;
+    if (m.activeToken !== user.token || m.turnSeq !== payload.turnSeq) return;
+    socket.to(room.code).emit('lava_cooled', {
+      turnSeq: m.turnSeq,
+      id: Number(payload.id) || 0,
+      pos: Array.isArray(payload.pos) ? payload.pos.slice(0, 3).map((v) => Number(v) || 0) : null
     });
   });
 

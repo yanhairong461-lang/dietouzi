@@ -234,6 +234,8 @@
     isOverview: false,
     gameMode: 'classic', // 'classic' | 'wild'
     currentDieConfig: null,
+    wildHistory: [],
+    bonusScore: 0,
     pendingWildWind: null,
     pendingForceHeavyIron: false,
     windDelayTimer: null
@@ -477,14 +479,19 @@
 
   const MATERIAL_BRIEF = {
     normal: '普通骰-标准手感',
-    ice: '冰块骰-极易滑动',
+    ice: '冰块骰-慢滑可找平',
     heavy_iron: '重铁骰-超重压重心',
-    jelly: '果冻骰-高弹震动',
+    jelly: '果冻骰-Q弹轻回弹',
     glue: '胶水骰-高摩救场',
     sponge: '海绵骰-超轻吸震救场',
     magnet: '磁吸骰-近距微磁',
     spring: '弹簧骰-落地轻弹一次',
-    chameleon: '变色预警骰-实时测倾角'
+    chameleon: '变色预警骰-实时测倾角',
+    eccentric: '偏心骰-半铁半木配重心',
+    jumbo: '巨无霸-大平台建新基',
+    mini: '迷你骰-袖珍双倍高分',
+    gyro: '陀螺骰-抗歪稳塔',
+    lava: '熔岩骰-稳住2秒石化防滑'
   };
   const CULPRIT_TEXT = {
     normal: '被普通骰压塌',
@@ -495,7 +502,12 @@
     sponge: '被海绵骰带歪',
     magnet: '被磁吸骰吸塌',
     spring: '被弹簧骰弹塌',
-    chameleon: '被变色预警骰压塌'
+    chameleon: '被变色预警骰压塌',
+    eccentric: '被偏心骰压偏',
+    jumbo: '被巨无霸压塌',
+    mini: '被迷你骰失衡滑塌',
+    gyro: '被陀螺骰带塌',
+    lava: '被熔岩骰滑塌'
   };
 
   function updateMaterialPill(cfg) {
@@ -687,7 +699,9 @@
       strip.classList.remove('is-hidden');
       row.innerHTML = state.stackedValues.map((v) => dieSvgMarkup(v)).join('');
       row.scrollLeft = row.scrollWidth;
-      badge.textContent = `${placedCount} 层`;
+      badge.textContent = state.bonusScore > 0
+        ? `${placedCount} 层 · ${placedCount + state.bonusScore} 分`
+        : `${placedCount} 层`;
     } else {
       strip.classList.add('is-hidden');
       row.innerHTML = '';
@@ -743,12 +757,15 @@
     const towerCenter = physics.getTowerCenterXZ();
     let cfgId = 'normal';
     if (state.gameMode === 'wild') {
-      if (state.pendingForceHeavyIron) {
+      const last1 = state.wildHistory.length ? state.wildHistory[state.wildHistory.length - 1] : null;
+      if (state.pendingForceHeavyIron && last1 !== 'mini') {
         cfgId = 'heavy_iron';
         state.pendingForceHeavyIron = false;
       } else {
-        cfgId = window.DiceConfigRegistry.pickWildDiceType();
+        state.pendingForceHeavyIron = false;
+        cfgId = window.DiceConfigRegistry.pickWildDiceType(state.wildHistory);
       }
+      state.wildHistory.push(cfgId);
     } else {
       state.pendingForceHeavyIron = false;
     }
@@ -1034,6 +1051,8 @@
     }
     $('gameover-modal').classList.add('hidden');
     state.stackedValues = [];
+    state.wildHistory = [];
+    state.bonusScore = 0;
     state.sessionBestBaseline = state.bestLayers;
     state.recordCelebrated = false;
     state.roundPeakTilt = 0;
@@ -1122,6 +1141,10 @@
     }
 
     const settledPos = entry && entry.body ? entry.body.translation() : null;
+    const isMiniBonus = !!(entry.config && entry.config.id === 'mini');
+    if (isMiniBonus) {
+      state.bonusScore += 1;
+    }
     if (entry.config && entry.config.id === 'glue' && settledPos) {
       scene3d.spawnGlueSparkles({ x: settledPos.x, y: settledPos.y, z: settledPos.z });
     }
@@ -1140,6 +1163,8 @@
       } else if (faceVal === 6) {
         state.pendingForceHeavyIron = true;
         showToast(`✓ 第 ${layers} 层稳住（6点）· 下回合强制重铁骰！`);
+      } else if (isMiniBonus) {
+        showToast(`💎 迷你骰稳住！双倍得分 MINI x2！`);
       } else if (layers > state.bestLayers) {
         showToast(`✨ 突破纪录！已稳住 ${layers} 层`);
       } else {
@@ -1158,11 +1183,16 @@
     } else {
       showToast(`✓ 第 ${layers} 层稳住 · 朝上 ${faceVal} 点`);
     }
-    celebrateStackLayer(
-      layers,
-      settledPos ? { x: settledPos.x, y: settledPos.y, z: settledPos.z } : null,
-      { peakTilt: state.roundPeakTilt, aligned: state.roundAligned }
-    );
+    if (isMiniBonus) {
+      spawnPraiseFloat('MINI x2!', 'milestone');
+      window.DiceAudio.speakPraise('Mini double!', { tier: 'milestone', rate: 1.12 });
+    } else {
+      celebrateStackLayer(
+        layers,
+        settledPos ? { x: settledPos.x, y: settledPos.y, z: settledPos.z } : null,
+        { peakTilt: state.roundPeakTilt, aligned: state.roundAligned }
+      );
+    }
     prepareSoloAim();
   }
 
@@ -1527,6 +1557,14 @@
       }
     });
 
+    socket.on('lava_cooled', (data) => {
+      if (state.isAuthority || !state.match || data.turnSeq !== state.match.turnSeq) return;
+      const pos = data.pos ? { x: data.pos[0], y: data.pos[1], z: data.pos[2] } : null;
+      if (scene3d) scene3d.triggerLavaCooled(data.id, pos);
+      window.DiceAudio.lavaCoolSound();
+      showToast('🪨 熔岩骰已冷却石化 · 高摩防滑！');
+    });
+
     socket.on('turn_passed', (data) => {
       const snapArr = Array.isArray(data.towerSnapshot) ? data.towerSnapshot : [];
       const lastDie = snapArr[snapArr.length - 1];
@@ -1539,7 +1577,13 @@
         ? `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到你！`
         : `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到 ${data.activeName}`;
       applyOnlineMatchTurn(data, tip);
-      celebrateStackLayer(newLayers, lastPos, { peakTilt: state.roundPeakTilt, aligned: state.roundAligned });
+      if (lastDie && lastDie.configId === 'mini') {
+        state.bonusScore += 1;
+        spawnPraiseFloat('MINI x2!', 'milestone');
+        window.DiceAudio.speakPraise('Mini double!', { tier: 'milestone', rate: 1.12 });
+      } else {
+        celebrateStackLayer(newLayers, lastPos, { peakTilt: state.roundPeakTilt, aligned: state.roundAligned });
+      }
     });
 
     socket.on('turn_skipped', (data) => {
@@ -1951,6 +1995,19 @@
 
       physics = new window.DiceStackPhysics({
         RAPIER: window.RAPIER,
+        onLavaCooled: (entry) => {
+          const p = entry && entry.body ? entry.body.translation() : null;
+          if (scene3d) scene3d.triggerLavaCooled(entry.id, p);
+          window.DiceAudio.lavaCoolSound();
+          showToast('🪨 熔岩骰已冷却石化 · 高摩防滑！');
+          if (state.mode === 'online' && state.isAuthority && state.socket && state.match) {
+            state.socket.emit('lava_cooled', {
+              turnSeq: state.match.turnSeq,
+              id: entry.id,
+              pos: p ? [p.x, p.y, p.z] : null
+            });
+          }
+        },
         onCollision: (ev) => {
           const cfg = ev.entryA && ev.entryA.config ? ev.entryA.config : null;
           const cfgB = ev.entryB && ev.entryB.config ? ev.entryB.config : null;

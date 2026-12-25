@@ -1629,6 +1629,51 @@ button.room-pill:active {
   box-shadow: var(--glass-highlight), 0 0 14px rgba(240, 200, 105, 0.28), 0 6px 20px rgba(0, 0, 0, 0.38);
 }
 
+.material-pill.mat-sponge {
+  border-color: rgba(242, 201, 76, 0.9);
+  color: #fff2b2;
+}
+
+.material-pill.mat-magnet {
+  border-color: rgba(147, 130, 246, 0.9);
+  color: #e0d7ff;
+}
+
+.material-pill.mat-spring {
+  border-color: rgba(203, 213, 225, 0.9);
+  color: #f1f5f9;
+}
+
+.material-pill.mat-chameleon {
+  border-color: rgba(74, 222, 128, 0.9);
+  color: #dcfce7;
+}
+
+.material-pill.mat-eccentric {
+  border-color: rgba(216, 179, 132, 0.92);
+  color: #f8e5cc;
+}
+
+.material-pill.mat-jumbo {
+  border-color: rgba(125, 178, 232, 0.9);
+  color: #dbeafe;
+}
+
+.material-pill.mat-mini {
+  border-color: rgba(192, 132, 252, 0.95);
+  color: #f3e8ff;
+}
+
+.material-pill.mat-gyro {
+  border-color: rgba(56, 242, 255, 0.92);
+  color: #cffafe;
+}
+
+.material-pill.mat-lava {
+  border-color: rgba(255, 107, 53, 0.95);
+  color: #ffedd5;
+}
+
 /* ====== 底部固定材质状态栏 ====== */
 .bottom-dock .material-pill {
   margin-bottom: 8px;

@@ -114,11 +114,11 @@
     return bestVal;
   }
 
-  // 角阻尼上限压低（<=0.05），确保重心越界时能真实倾倒；所有骰子永远是 Dynamic 刚体、永不休眠、无任何粘合约束
+  // 角阻尼控制：常规上限 <=0.10 确保重心越界能真实倾倒；海绵(0.35)/陀螺(0.92) 通过 angDampOverride 生效
   function lowAngDamp(cfg) {
     if (cfg && cfg.angDampOverride != null) return cfg.angDampOverride;
-    const v = cfg && cfg.angularDamping != null ? cfg.angularDamping : 0.05;
-    return Math.max(0.02, Math.min(0.05, v));
+    const v = cfg && cfg.angularDamping != null ? cfg.angularDamping : 0.08;
+    return Math.max(0.02, Math.min(0.10, v));
   }
 
   class DiceStackPhysics {
@@ -126,6 +126,7 @@
       this.RAPIER = options.RAPIER || window.RAPIER;
       this.onCollision = options.onCollision || null;
       this.onNonBaseTableHit = options.onNonBaseTableHit || null;
+      this.onLavaCooled = options.onLavaCooled || null;
       this.fixedDt = options.fixedDt || FIXED_DT;
       this.accumulator = 0;
       this.world = null;
@@ -222,22 +223,34 @@
 
       const body = this.world.createRigidBody(bodyDesc);
 
-      // 关键：严禁纯直角 Box！使用 roundCuboid 倒角碰撞体，外包总尺寸 = 2 * (ih + r) = DIE_SIZE (0.96)
-      const r = Math.max(0.06, Math.min(DIE_HALF * 0.45, cfg.bevelRadius || 0.165));
-      const ih = DIE_HALF - r;
+      // 关键：严禁纯直角 Box！使用 roundCuboid 倒角碰撞体，支持巨无霸(1.25x)与迷你(0.72x)等比缩放
+      const scale = cfg.scale || 1.0;
+      const size = DIE_SIZE * scale;
+      const half = size * 0.5;
+      const r = Math.max(0.045, Math.min(half * 0.45, (cfg.bevelRadius || 0.165) * scale));
+      const ih = half - r;
 
-      // 1% ~ 2% 随机三维质心偏移（仅偏移物理质心，视觉外壳保持对称）
-      const comMin = cfg.comOffsetRange ? cfg.comOffsetRange[0] : 0.01;
-      const comMax = cfg.comOffsetRange ? cfg.comOffsetRange[1] : 0.02;
-      const comMag = randRange(comMin, comMax) * DIE_SIZE;
-      const comDir = randomUnitVec3();
-      const comOffset = {
-        x: comDir.x * comMag,
-        y: comDir.y * comMag,
-        z: comDir.z * comMag
-      };
+      // 偏心骰使用固定朝向金属侧的质心偏移（+25% 半宽）；其余使用 1%~2% 极微随机质心偏移
+      let comOffset;
+      if (cfg.fixedComOffset) {
+        comOffset = {
+          x: (cfg.fixedComOffset.x || 0) * scale,
+          y: (cfg.fixedComOffset.y || 0) * scale,
+          z: (cfg.fixedComOffset.z || 0) * scale
+        };
+      } else {
+        const comMin = cfg.comOffsetRange ? cfg.comOffsetRange[0] : 0.01;
+        const comMax = cfg.comOffsetRange ? cfg.comOffsetRange[1] : 0.02;
+        const comMag = randRange(comMin, comMax) * size;
+        const comDir = randomUnitVec3();
+        comOffset = {
+          x: comDir.x * comMag,
+          y: comDir.y * comMag,
+          z: comDir.z * comMag
+        };
+      }
       const mass = cfg.mass || 1.0;
-      const inertia = (1 / 6) * mass * DIE_SIZE * DIE_SIZE;
+      const inertia = (1 / 6) * mass * size * size;
 
       const colDesc = RAPIER.ColliderDesc.roundCuboid(ih, ih, ih, r)
         .setFriction(cfg.friction != null ? cfg.friction : 0.45)
@@ -280,6 +293,8 @@
         body,
         collider,
         config: cfg,
+        scale,
+        half,
         comOffset,
         releaseTiltDeg: tiltDeg,
         initialUpLocal,
@@ -288,6 +303,8 @@
         springUsed: !cfg.springBounce,
         springT: 0,
         springBouncing: false,
+        lavaState: cfg.lavaCooling ? 'molten' : null,
+        lavaContactTimer: 0,
         tiltOver45Timer: 0,
         lastTopValue: getTopFaceValue(body)
       };
@@ -311,6 +328,7 @@
           id: e.id,
           index: e.index,
           configId: (e.config && e.config.id) || 'normal',
+          lavaCooled: e.lavaState === 'cooled',
           faceValue: getTopFaceValue(e.body),
           p: [round(p.x), round(p.y), round(p.z)],
           q: [round(q.x), round(q.y), round(q.z), round(q.w)],
@@ -365,25 +383,30 @@
           w: item.q && item.q[3] != null ? item.q[3] : 1
         });
 
+        const scale = cfg.scale || 1.0;
+        const size = DIE_SIZE * scale;
+        const half = size * 0.5;
+        const isLavaCooled = !!cfg.lavaCooling && (item.lavaCooled !== false);
+
         const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
           .setTranslation(p[0], p[1], p[2])
           .setRotation(q)
-          .setLinearDamping(cfg.linearDamping != null ? cfg.linearDamping : 0.04)
+          .setLinearDamping(isLavaCooled ? (cfg.cooledLinearDamping || 0.25) : (cfg.linearDamping != null ? cfg.linearDamping : 0.05))
           .setAngularDamping(lowAngDamp(cfg))
           .setCcdEnabled(true)
           .setCanSleep(false);
         const body = this.world.createRigidBody(bodyDesc);
 
-        const r = Math.max(0.06, Math.min(DIE_HALF * 0.45, cfg.bevelRadius || 0.165));
-        const ih = DIE_HALF - r;
+        const r = Math.max(0.045, Math.min(half * 0.45, (cfg.bevelRadius || 0.165) * scale));
+        const ih = half - r;
         const comOffset = item.comOffset
           ? { x: item.comOffset[0], y: item.comOffset[1], z: item.comOffset[2] }
-          : { x: 0, y: 0, z: 0 };
+          : (cfg.fixedComOffset ? { x: cfg.fixedComOffset.x * scale, y: cfg.fixedComOffset.y * scale, z: cfg.fixedComOffset.z * scale } : { x: 0, y: 0, z: 0 });
         const mass = cfg.mass || 1.0;
-        const inertia = (1 / 6) * mass * DIE_SIZE * DIE_SIZE;
+        const inertia = (1 / 6) * mass * size * size;
 
         const colDesc = RAPIER.ColliderDesc.roundCuboid(ih, ih, ih, r)
-          .setFriction(cfg.friction != null ? cfg.friction : 0.45)
+          .setFriction(isLavaCooled ? (cfg.cooledFriction || 0.82) : (cfg.friction != null ? cfg.friction : 0.45))
           .setRestitution(cfg.restitution != null ? cfg.restitution : 0.08)
           .setMassProperties(
             mass,
@@ -394,12 +417,12 @@
           .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 
         if (RAPIER.CoefficientCombineRule) {
-          const mapRule = (r) => {
-            if (r === 'min') return RAPIER.CoefficientCombineRule.Min;
-            if (r === 'max') return RAPIER.CoefficientCombineRule.Max;
+          const mapRule = (rule) => {
+            if (rule === 'min') return RAPIER.CoefficientCombineRule.Min;
+            if (rule === 'max') return RAPIER.CoefficientCombineRule.Max;
             return RAPIER.CoefficientCombineRule.Average;
           };
-          colDesc.setFrictionCombineRule(mapRule(cfg.frictionCombineRule));
+          colDesc.setFrictionCombineRule(isLavaCooled ? RAPIER.CoefficientCombineRule.Max : mapRule(cfg.frictionCombineRule));
           colDesc.setRestitutionCombineRule(mapRule(cfg.restitutionCombineRule));
         }
         const collider = this.world.createCollider(colDesc, body);
@@ -419,6 +442,8 @@
           body,
           collider,
           config: cfg,
+          scale,
+          half,
           comOffset,
           releaseTiltDeg: 0,
           initialUpLocal,
@@ -427,6 +452,8 @@
           springUsed: true,
           springT: 0,
           springBouncing: false,
+          lavaState: cfg.lavaCooling ? (isLavaCooled ? 'cooled' : 'molten') : null,
+          lavaContactTimer: isLavaCooled ? 2.0 : 0,
           tiltOver45Timer: 0,
           lastTopValue: item.faceValue || getTopFaceValue(body)
         };
@@ -613,6 +640,7 @@
         this._applyEnvironmentForces(this.fixedDt);
         this._applyMagnetForces(this.fixedDt);
         this._updateSpring(this.fixedDt);
+        this._updateLava(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -698,14 +726,41 @@
       return (Math.acos(dot) * 180) / Math.PI;
     }
 
+    // 熔岩石化骰：接触塔身稳住 2 秒后冷却石化为黑曜石（摩擦飙升至 0.82，线阻尼升至 0.25）
+    _updateLava(dt) {
+      const RAPIER = this.RAPIER;
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        if (e.lavaState !== 'molten' || !e.hasCollided) continue;
+        e.lavaContactTimer += dt;
+        if (e.lavaContactTimer >= 2.0) {
+          e.lavaState = 'cooled';
+          const cfg = e.config || {};
+          if (e.collider && typeof e.collider.setFriction === 'function') {
+            e.collider.setFriction(cfg.cooledFriction || 0.82);
+            if (RAPIER && RAPIER.CoefficientCombineRule && typeof e.collider.setFrictionCombineRule === 'function') {
+              e.collider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max);
+            }
+          }
+          if (e.body && typeof e.body.setLinearDamping === 'function') {
+            e.body.setLinearDamping(cfg.cooledLinearDamping || 0.25);
+          }
+          if (typeof this.onLavaCooled === 'function') {
+            this.onLavaCooled(e);
+          }
+        }
+      }
+    }
+
     /**
-     * 读取当前塔顶承接面的精确高度（若无骰子则为 0）
+     * 读取当前塔顶承接面的精确高度（兼容巨无霸 1.25x 与迷你 0.72x 实际尺寸）
      */
     getTowerTopY() {
       if (this.diceEntries.length === 0) return 0;
       let maxY = 0;
       for (let i = 0; i < this.diceEntries.length; i++) {
-        const y = this.diceEntries[i].body.translation().y + DIE_HALF;
+        const e = this.diceEntries[i];
+        const y = e.body.translation().y + (e.half || DIE_HALF);
         if (y > maxY) maxY = y;
       }
       return maxY;

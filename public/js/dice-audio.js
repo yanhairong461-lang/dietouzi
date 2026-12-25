@@ -523,6 +523,40 @@
       src2.stop(now + dur + 0.05);
     }
 
+    // 熔岩石化冷却音效：清脆“滋——”白烟蒸汽声
+    lavaCoolSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const dur = 0.58;
+      const len = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.Q.setValueAtTime(1.4, now);
+      hp.frequency.setValueAtTime(4200, now);
+      hp.frequency.exponentialRampToValueAtTime(1600, now + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.14 * this.voiceDuck, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + dur + 0.04);
+    }
+
     // 分材质倒塌音效
     collapseSound(timbre = 'normal') {
       if (this.muted) return;

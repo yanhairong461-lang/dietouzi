@@ -818,6 +818,9 @@
 
     buildTable() {
       const THREE = window.THREE;
+      this.tableGroup = new THREE.Group();
+      this.scene.add(this.tableGroup);
+
       const { map: velvetMap, bumpMap: velvetBump } = makeVelvetTextures();
       const tableMat = new THREE.MeshPhysicalMaterial({
         map: velvetMap,
@@ -832,7 +835,7 @@
       tableMesh.rotation.x = -Math.PI / 2;
       tableMesh.position.y = 0;
       tableMesh.receiveShadow = true;
-      this.scene.add(tableMesh);
+      this.tableGroup.add(tableMesh);
 
       const vignetteMat = new THREE.MeshBasicMaterial({
         map: makeTableVignetteTexture(),
@@ -842,7 +845,7 @@
       const vignetteMesh = new THREE.Mesh(new THREE.CircleGeometry(4.8, 72), vignetteMat);
       vignetteMesh.rotation.x = -Math.PI / 2;
       vignetteMesh.position.y = 0.002;
-      this.scene.add(vignetteMesh);
+      this.tableGroup.add(vignetteMesh);
 
       const walnutMat = new THREE.MeshPhysicalMaterial({
         map: makeWalnutTexture(),
@@ -857,7 +860,7 @@
       rimMesh.rotation.x = Math.PI / 2;
       rimMesh.position.y = 0.04;
       rimMesh.receiveShadow = true;
-      this.scene.add(rimMesh);
+      this.tableGroup.add(rimMesh);
 
       const seamShadow = new THREE.Mesh(
         new THREE.RingGeometry(4.56, 4.78, 72),
@@ -870,17 +873,24 @@
       );
       seamShadow.rotation.x = -Math.PI / 2;
       seamShadow.position.y = 0.005;
-      this.scene.add(seamShadow);
+      this.tableGroup.add(seamShadow);
 
       const goldTrim = new THREE.Mesh(new THREE.TorusGeometry(4.74, 0.036, 16, 96), this.goldMat);
       goldTrim.rotation.x = Math.PI / 2;
       goldTrim.position.y = 0.055;
-      this.scene.add(goldTrim);
+      this.tableGroup.add(goldTrim);
+    }
+
+    setTableSpinAngle(angle) {
+      if (this.tableGroup) {
+        this.tableGroup.rotation.y = angle || 0;
+      }
     }
 
     // 桌面中央极其克制的香槟金落点基准细环，烘托叠塔仪式感
     buildBasePad() {
       const THREE = window.THREE;
+      const parent = this.tableGroup || this.scene;
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.86, 0.895, 64),
         new THREE.MeshBasicMaterial({
@@ -892,7 +902,7 @@
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.004;
-      this.scene.add(ring);
+      parent.add(ring);
 
       const outerRing = new THREE.Mesh(
         new THREE.RingGeometry(1.56, 1.575, 64),
@@ -905,7 +915,7 @@
       );
       outerRing.rotation.x = -Math.PI / 2;
       outerRing.position.y = 0.004;
-      this.scene.add(outerRing);
+      parent.add(outerRing);
     }
 
     prepareDiceSharedAssets() {
@@ -921,6 +931,7 @@
       this.scene.add(this.diceRoot);
     }
 
+    // 薛定谔盲盒骰：温润珍珠白陶瓷 + 浅银灰 "?" 符号
     _getMysteryBoxTex() {
       if (this._mysteryBoxTex) return this._mysteryBoxTex;
       const THREE = window.THREE;
@@ -928,25 +939,25 @@
       c.width = 256;
       c.height = 256;
       const g = c.getContext('2d');
-      const grad = g.createLinearGradient(0, 0, 256, 256);
-      grad.addColorStop(0, '#7c3aed');
-      grad.addColorStop(0.5, '#ec4899');
-      grad.addColorStop(1, '#3b82f6');
+      const grad = g.createRadialGradient(108, 96, 16, 128, 128, 185);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.65, '#f6f8fc');
+      grad.addColorStop(1, '#e6ecf5');
       g.fillStyle = grad;
       g.fillRect(0, 0, 256, 256);
-      // 礼盒金色丝带十字
-      g.fillStyle = 'rgba(253, 224, 71, 0.35)';
-      g.fillRect(114, 0, 28, 256);
-      g.fillRect(0, 114, 256, 28);
-      // 居中高亮 "?"
-      g.font = '900 148px sans-serif';
+
+      // 精致浅银灰内细框
+      g.strokeStyle = 'rgba(122, 137, 163, 0.22)';
+      g.lineWidth = 4;
+      roundRectPath(g, 20, 20, 216, 216, 36);
+      g.stroke();
+
+      // 居中精致浅银灰 "?"
+      g.font = '600 132px Georgia, "Songti SC", serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.lineWidth = 10;
-      g.strokeStyle = 'rgba(24, 12, 54, 0.85)';
-      g.strokeText('?', 128, 138);
-      g.fillStyle = '#fef08a';
-      g.fillText('?', 128, 138);
+      g.fillStyle = '#8b9bb4';
+      g.fillText('?', 128, 136);
       const tex = new THREE.CanvasTexture(c);
       tex.encoding = THREE.sRGBEncoding;
       this._mysteryBoxTex = tex;
@@ -2416,7 +2427,20 @@
       newMesh.quaternion.copy(quat);
       this.diceRoot.add(newMesh);
       node.mesh = newMesh;
-      this._emitFx(pos.x, pos.y + 0.15, pos.z, 14, { color: [1.0, 0.85, 0.35], speed: 1.8, up: 1.8, life: 0.72, grav: 3.2 });
+      // 轻柔的冰白微光脉冲揭晓特效
+      this.spawnRecordRing(pos);
+      this._emitFx(pos.x, pos.y + 0.14, pos.z, 16, { color: [0.88, 0.96, 1.0], speed: 1.75, up: 1.6, life: 0.72, grav: 2.2 });
+    }
+
+    // 水晶焊死（Fever 6s）通透淡冰蓝水晶微光
+    setCrystalFeverVisual(active) {
+      const THREE = window.THREE;
+      if (!this._feverLight) {
+        this._feverLight = new THREE.PointLight(0x7dd3fc, 0, 14, 1.4);
+        this._feverLight.position.set(1.8, 2.5, 2.2);
+        this.scene.add(this._feverLight);
+      }
+      this._feverVisualTarget = active ? 1 : 0;
     }
 
     setDieScale(id, newScale) {
@@ -3090,6 +3114,14 @@
             this._boltMat.opacity = (1 - k) * (0.65 + 0.35 * Math.sin(this.time * 65));
           }
         }
+      }
+
+      // 水晶焊死淡冰蓝水晶微光平滑过渡
+      if (this._feverLight) {
+        this._feverVisualCur = (this._feverVisualCur || 0) + ((this._feverVisualTarget || 0) - (this._feverVisualCur || 0)) * (1 - Math.exp(-5.0 * dt));
+        const fv = this._feverVisualCur;
+        this._feverLight.intensity = fv * (2.6 + Math.sin(this.time * 6.0) * 0.45);
+        this._feverLight.position.y = Math.max(1.2, this.camLookY + 0.6);
       }
 
       this._updateAltitudeVisuals(dt);

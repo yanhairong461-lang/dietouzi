@@ -153,6 +153,10 @@
       this.activeWind = null;  // { dir, strength, elapsed, duration }
       this.activeMotor = null; // { entryId, elapsed, duration }
       this.zeroG = null;       // { phase, phaseElapsed, duration, recoverDur, surviveDur, warn08Sent }
+      this.crystalFever = null; // { remain, duration, lockedIds: Set }
+      this.tableSpin = { active: false, angle: 0, speed: 0.14, dir: 1 };
+      this.microGravityTarget = 0; // 0 = 正常重力(-9.81), 1 = 微重力太空区(-4.9)
+      this.microGravityCur = 0;
       this._idSeq = 1;
     }
 
@@ -195,6 +199,10 @@
       this.activeWind = null;
       this.activeMotor = null;
       this.zeroG = null;
+      this.crystalFever = null;
+      this.tableSpin = { active: false, angle: 0, speed: 0.14, dir: 1 };
+      this.microGravityTarget = 0;
+      this.microGravityCur = 0;
       this.accumulator = 0;
     }
 
@@ -760,6 +768,9 @@
         this._updateThrillDice(this.fixedDt);
         this._updateZeroG(this.fixedDt);
         this._updateMagAlign(this.fixedDt);
+        this._updateMicroGravity(this.fixedDt);
+        this._updateCrystalFever(this.fixedDt);
+        this._updateTableSpin(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -1217,7 +1228,8 @@
       if (!this.zeroG) return;
       this.zeroG = null;
       if (this.world) {
-        this.world.gravity = { x: 0.0, y: GRAVITY_Y, z: 0.0 };
+        const baseG = GRAVITY_Y * (1 - 0.50 * (this.microGravityCur || 0));
+        this.world.gravity = { x: 0.0, y: baseG, z: 0.0 };
       }
       for (let i = 0; i < this.diceEntries.length; i++) {
         const e = this.diceEntries[i];
@@ -1351,8 +1363,136 @@
       }
     }
 
+    /* ====== 1. 水晶焊死（Fever 6 秒静态锁定/超高阻尼） ====== */
+    startCrystalFever(durationSec = 6.0) {
+      const lockedIds = new Set();
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        lockedIds.add(e.id);
+        if (e._feverLinDamp == null) {
+          e._feverLinDamp = e.body.linearDamping();
+          e._feverAngDamp = e.body.angularDamping();
+        }
+        e.body.setLinearDamping(18.0);
+        e.body.setAngularDamping(18.0);
+        e.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        e.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
+      this.crystalFever = { remain: durationSec, duration: durationSec, lockedIds };
+      return true;
+    }
+
+    lockEntryInCrystalFever(entry) {
+      if (!this.crystalFever || !entry || !entry.body) return;
+      this.crystalFever.lockedIds.add(entry.id);
+      if (entry._feverLinDamp == null) {
+        entry._feverLinDamp = entry.body.linearDamping();
+        entry._feverAngDamp = entry.body.angularDamping();
+      }
+      entry.body.setLinearDamping(18.0);
+      entry.body.setAngularDamping(18.0);
+    }
+
+    cancelCrystalFever() {
+      if (!this.crystalFever) return;
+      this.crystalFever = null;
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        if (e._feverLinDamp != null) {
+          e.body.setLinearDamping(e._feverLinDamp);
+          e._feverLinDamp = null;
+        }
+        if (e._feverAngDamp != null) {
+          e.body.setAngularDamping(e._feverAngDamp);
+          e._feverAngDamp = null;
+        }
+      }
+    }
+
+    _updateCrystalFever(dt) {
+      if (!this.crystalFever) return;
+      this.crystalFever.remain -= dt;
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        if (!this.crystalFever.lockedIds.has(e.id)) continue;
+        const lv = e.body.linvel();
+        const av = e.body.angvel();
+        e.body.setLinvel({ x: lv.x * 0.25, y: lv.y * 0.25, z: lv.z * 0.25 }, true);
+        e.body.setAngvel({ x: av.x * 0.25, y: av.y * 0.25, z: av.z * 0.25 }, true);
+      }
+      if (this.crystalFever.remain <= 0) {
+        this.cancelCrystalFever();
+      }
+    }
+
+    /* ====== 2. 高空优雅旋转圆桌（极缓平稳匀速，零离心甩飞） ====== */
+    setTableSpin(active, dir = 1) {
+      this.tableSpin.active = !!active;
+      if (dir === -1 || dir === 1) this.tableSpin.dir = dir;
+    }
+
+    _updateTableSpin(dt) {
+      if (!this.tableSpin || !this.tableSpin.active) return;
+      const dTheta = this.tableSpin.speed * this.tableSpin.dir * dt;
+      this.tableSpin.angle += dTheta;
+      const cos = Math.cos(dTheta);
+      const sin = Math.sin(dTheta);
+      const halfA = dTheta * 0.5;
+      const qy = Math.sin(halfA);
+      const qw = Math.cos(halfA);
+
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        const b = e.body;
+        const p = b.translation();
+        const nx = p.x * cos + p.z * sin;
+        const nz = -p.x * sin + p.z * cos;
+        b.setTranslation({ x: nx, y: p.y, z: nz }, false);
+
+        const q = b.rotation();
+        const rqx = qw * q.x + qy * q.z;
+        const rqy = qw * q.y + qy * q.w;
+        const rqz = qw * q.z - qy * q.x;
+        const rqw = qw * q.w - qy * q.y;
+        b.setRotation({ x: rqx, y: rqy, z: rqz, w: rqw }, false);
+
+        const v = b.linvel();
+        b.setLinvel({ x: v.x * cos + v.z * sin, y: v.y, z: -v.x * sin + v.z * cos }, false);
+      }
+    }
+
+    /* ====== 3. 微重力太空区（15 层以上：重力平滑降至 50%，轻飘细腻操控） ====== */
+    setMicroGravity(active) {
+      this.microGravityTarget = active ? 1 : 0;
+    }
+
+    _updateMicroGravity(dt) {
+      const target = this.microGravityTarget || 0;
+      const prev = this.microGravityCur || 0;
+      const next = prev + (target - prev) * (1 - Math.exp(-3.0 * dt));
+      this.microGravityCur = Math.abs(next - target) < 0.004 ? target : next;
+
+      if (this.zeroG && (this.zeroG.phase === 'active' || this.zeroG.phase === 'recovering')) return;
+      if (this.world) {
+        const gY = GRAVITY_Y * (1 - 0.50 * this.microGravityCur);
+        this.world.gravity = { x: 0.0, y: gY, z: 0.0 };
+      }
+      if (this.microGravityCur > 0.25 && !this.crystalFever) {
+        for (let i = 0; i < this.diceEntries.length; i++) {
+          const e = this.diceEntries[i];
+          if (!e._microDampApplied) {
+            e._microDampApplied = true;
+            const baseLin = e.config && e.config.linearDamping != null ? e.config.linearDamping : 0.04;
+            const baseAng = e.config && e.config.angularDamping != null ? e.config.angularDamping : 0.07;
+            e.body.setLinearDamping(baseLin * 0.72);
+            e.body.setAngularDamping(baseAng * 0.78);
+          }
+        }
+      }
+    }
+
     /**
-     * 读取当前塔顶承接面的精确高度（兼容巨无霸 1.25x 与迷你 0.72x 实际尺寸）
+     * 读取当前塔顶承接面的精确高度（兼容巨无霸 1.25x 与迷你 0.80x 实际尺寸）
      */
     getTowerTopY() {
       if (this.diceEntries.length === 0) return 0;

@@ -509,7 +509,11 @@
     motionPermRequested: false,
     lastShakeTs: 0,
     prevAccG: null,
-    isPausedBackground: false
+    isPausedBackground: false,
+    tableSpinTurnsLeft: 0,
+    lastTableSpinLayer: -99,
+    microGravityNotified: false,
+    lastFeverActive: false
   };
 
   let scene3d = null;
@@ -1414,7 +1418,7 @@
     gyro: '陀螺骰-抗歪稳塔',
     lava: '熔岩骰-稳住2秒石化防滑',
     bomb: '拆弹骰-5秒内快盖住！',
-    mystery: '盲盒骰-落地随机变身',
+    mystery: '盲盒骰 · 落地揭晓',
     hourglass: '沙漏骰-不压住会缩水',
     motor: '马达骰-抗震2.5秒加分',
     glass: '玻璃骰-怕重砸小心轻放'
@@ -1808,6 +1812,25 @@
     state.currentHoverSpec = matchPayload.hoverSpec || null;
 
     state.gameMode = matchPayload.gameMode === 'classic' ? 'classic' : 'wild';
+    const isWildOnline = state.gameMode === 'wild';
+    if (physics) {
+      const onlineLayers = state.stackedValues.length;
+      const microOn = isWildOnline && onlineLayers >= 15;
+      physics.setMicroGravity(microOn);
+      if (microOn && !state.microGravityNotified) {
+        state.microGravityNotified = true;
+        showToast('进入微重力太空区 · 轻柔落骰');
+      } else if (!microOn) {
+        state.microGravityNotified = false;
+      }
+      const ts = matchPayload.tableSpin;
+      const spinActive = !!(isWildOnline && ts && ts.active);
+      const wasSpin = physics.tableSpin && physics.tableSpin.active;
+      physics.setTableSpin(spinActive, ts && ts.dir ? ts.dir : 1);
+      if (spinActive && !wasSpin) {
+        showToast('圆桌缓转 · 算好提前量');
+      }
+    }
     if (matchPayload.turnPhase === 'aiming' && matchPayload.hoverSpec) {
       const hs = matchPayload.hoverSpec;
       const cfg = window.DiceConfigRegistry.getDiceConfig(hs.configId || 'normal');
@@ -1958,8 +1981,18 @@
     state.pendingSuperBounceBonus = false;
     const dModal = $('devil-contract-modal');
     if (dModal) dModal.classList.add('hidden');
-    if (physics) physics.cancelZeroGravity();
-    if (scene3d) scene3d.setZeroGVisual(false);
+    if (physics) {
+      physics.cancelZeroGravity();
+      physics.cancelCrystalFever();
+      physics.setTableSpin(false);
+    }
+    if (scene3d) {
+      scene3d.setZeroGVisual(false);
+      scene3d.setCrystalFeverVisual(false);
+    }
+    const feverEl = $('fever-pill');
+    if (feverEl) feverEl.classList.add('hidden');
+    state.lastFeverActive = false;
     const stageEl = $('stage-wrap');
     if (stageEl) stageEl.classList.remove('is-zerog');
     if (wasAiming && scene3d) scene3d.hideHoverAndGetReleasePose();
@@ -2085,7 +2118,17 @@
     state.ufoCooldown = 15 + Math.random() * 10;
     state.lightningCooldown = 20 + Math.random() * 10;
     state.lastAltStage = 0;
-    if (scene3d) scene3d.setAltitudeLayers(0);
+    state.tableSpinTurnsLeft = 0;
+    state.lastTableSpinLayer = -99;
+    state.microGravityNotified = false;
+    state.lastFeverActive = false;
+    if (scene3d) {
+      scene3d.setAltitudeLayers(0);
+      scene3d.setCrystalFeverVisual(false);
+      scene3d.setTableSpinAngle(0);
+    }
+    const feverResetEl = $('fever-pill');
+    if (feverResetEl) feverResetEl.classList.add('hidden');
     clearUfoEvent();
     clearLightningEvent();
     clearSlapSurviveTimer();
@@ -2207,6 +2250,18 @@
     addScore(100, settledPosObj);
     // 2) 完美对齐连击判定（偏差 <= 12% 骰子边长 -> x1 +50 ... x5 +250）
     const perfectTriggered = evaluatePerfectPlacement(entry);
+    // 百变危楼：连续 3 次 Perfect 触发 6 秒「水晶焊死（Fever 狂热时刻）」
+    if (state.gameMode === 'wild') {
+      if (physics.crystalFever) {
+        physics.lockEntryInCrystalFever(entry);
+      } else if (perfectTriggered && state.perfectCombo >= 3 && state.perfectCombo % 3 === 0) {
+        physics.startCrystalFever(6.0);
+        state.lastFeverActive = true;
+        if (scene3d) scene3d.setCrystalFeverVisual(true);
+        window.DiceAudio.victoryChord();
+        showToast('💎 水晶焊死 · 趁现在狂叠 6 秒！');
+      }
+    }
     // 3) 迷你骰赏金 +200 / 超级弹射稳住赏金 +150
     if (isMiniBonus) {
       addScore(200, settledPosObj);
@@ -2239,6 +2294,33 @@
     state.stackedValues.push(faceVal);
     const layers = state.stackedValues.length;
     updateAltitudeStage(layers);
+    // 百变危楼 15 层以上：实装微重力太空区（50% 重力，轻飘细腻操控）
+    if (state.gameMode === 'wild' && layers >= 15) {
+      physics.setMicroGravity(true);
+      if (!state.microGravityNotified) {
+        state.microGravityNotified = true;
+        showToast('进入微重力太空区 · 轻柔落骰');
+      }
+    } else {
+      physics.setMicroGravity(false);
+    }
+    // 百变危楼 12 层以上：随机触发「优雅旋转圆桌」（持续 2~3 回合，极缓匀速）
+    if (state.gameMode === 'wild') {
+      if (state.tableSpinTurnsLeft > 0) {
+        state.tableSpinTurnsLeft -= 1;
+        if (state.tableSpinTurnsLeft <= 0) {
+          physics.setTableSpin(false);
+        }
+      } else if (layers >= 12 && (layers - state.lastTableSpinLayer) >= 4 && Math.random() < 0.28) {
+        state.tableSpinTurnsLeft = Math.random() < 0.5 ? 2 : 3;
+        state.lastTableSpinLayer = layers;
+        physics.setTableSpin(true, Math.random() < 0.5 ? 1 : -1);
+        showToast('圆桌缓转 · 算好提前量');
+      }
+    } else {
+      state.tableSpinTurnsLeft = 0;
+      physics.setTableSpin(false);
+    }
     // 【百变危楼】单机点数 1/6 彩蛋（经典模式纯正叠高不触发彩蛋）
     if (state.gameMode === 'wild') {
       if (faceVal === 1) {
@@ -2425,7 +2507,7 @@
         }
       } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0) {
         // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达/高空失重/子弹时间/高空渡劫）
-        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb() || physics.zeroG || state.bulletTime || state.lightningEvent);
+        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb() || physics.zeroG || physics.crystalFever || (physics.tableSpin && physics.tableSpin.active) || state.bulletTime || state.lightningEvent);
         physics.step(physDt, { keepAwake: activeSpecial });
         scene3d.syncPhysicsMeshes();
         const aimStats = physics.getAllMotionStats();
@@ -2449,6 +2531,25 @@
       }
     }
 
+    // 同步优雅旋转圆桌视觉角度 & 6s 水晶焊死冰蓝倒计时细条
+    if (physics && scene3d) {
+      scene3d.setTableSpinAngle(physics.tableSpin ? physics.tableSpin.angle : 0);
+      const fvPill = $('fever-pill');
+      if (physics.crystalFever && physics.crystalFever.remain > 0) {
+        state.lastFeverActive = true;
+        if (fvPill) {
+          fvPill.classList.remove('hidden');
+          const tEl = $('fever-timer');
+          const fEl = $('fever-fill');
+          if (tEl) tEl.textContent = `${Math.max(0, physics.crystalFever.remain).toFixed(1)}s`;
+          if (fEl) fEl.style.width = `${Math.min(100, Math.max(0, (physics.crystalFever.remain / physics.crystalFever.duration) * 100))}%`;
+        }
+      } else if (state.lastFeverActive) {
+        state.lastFeverActive = false;
+        scene3d.setCrystalFeverVisual(false);
+        if (fvPill) fvPill.classList.add('hidden');
+      }
+    }
     updateUfoEvent(dt);
     updateLightningEvent(dt);
     scene3d.update(dt);
@@ -3348,7 +3449,16 @@
           window.DiceAudio.mysteryRevealSound();
           state.currentDieConfig = newCfg;
           updateMaterialPill(newCfg);
-          showToast(`🎁 盲盒揭晓：变身为 ${newCfg.icon} ${newCfg.shortName}！`);
+          const revealMap = {
+            glue: '盲盒揭晓：胶水骰救场！',
+            sponge: '盲盒揭晓：海绵骰吸震稳塔！',
+            gyro: '盲盒揭晓：陀螺骰抗歪稳塔！',
+            ice: '盲盒揭晓：冰块骰来袭！',
+            heavy_iron: '盲盒揭晓：重铁骰压阵！',
+            jelly: '盲盒揭晓：果冻骰 Q 弹回弹！',
+            spring: '盲盒揭晓：弹簧骰轻弹！'
+          };
+          showToast(revealMap[newCfg.id] || `盲盒揭晓：${newCfg.shortName}！`);
           emitSpecial('mystery_revealed', { id: entry.id, newCfgId: newCfg.id });
         },
         onHourglassShrink: (entry) => {

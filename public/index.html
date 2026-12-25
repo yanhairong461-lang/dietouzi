@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="apple-touch-icon" href="assets/logo.png" />
   <title>来一局 · 3D 叠骰子</title>
-  <link rel="stylesheet" href="css/stack.css?v=202605" />
+  <link rel="stylesheet" href="css/stack.css?v=202608" />
 </head>
 <body>
   <div id="app-root">
@@ -113,6 +113,17 @@
         </div>
         <div class="breath-track">
           <div id="breath-fill" class="breath-fill"></div>
+        </div>
+      </div>
+
+      <!-- 6s 水晶焊死（Fever 狂热时刻）冰蓝发光倒计时细条 -->
+      <div id="fever-pill" class="breath-pill fever-pill hidden" aria-live="polite">
+        <div class="breath-top">
+          <span class="breath-label">水晶焊死 · 趁现在狂叠</span>
+          <span id="fever-timer" class="breath-timer">6.0s</span>
+        </div>
+        <div class="breath-track">
+          <div id="fever-fill" class="breath-fill"></div>
         </div>
       </div>
 
@@ -401,9 +412,9 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="js/dice-config.js?v=202606"></script>
   <script src="js/dice-audio.js?v=202607"></script>
-  <script src="js/dice-physics.js?v=202606"></script>
-  <script src="js/stack-scene.js?v=202603"></script>
-  <script src="js/stack-app.js?v=202607"></script>
+  <script src="js/dice-physics.js?v=202608"></script>
+  <script src="js/stack-scene.js?v=202608"></script>
+  <script src="js/stack-app.js?v=202608"></script>
   <script src="libs/qrcode.min.js" defer></script>
   <script src="js/dice-poster.js?v=202603" defer></script>
   <script src="js/dice-voice.js?v=202603" defer></script>

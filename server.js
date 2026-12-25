@@ -504,6 +504,11 @@ function getMatchPublicPayload(room) {
     stackedValues: m.stackedValues.slice(),
     hoverSpec: m.hoverSpec,
     windEvent: m.pendingWindEvent || null,
+    tableSpin: {
+      active: (m.tableSpinTurnsLeft || 0) > 0,
+      turnsLeft: m.tableSpinTurnsLeft || 0,
+      dir: m.tableSpinDir || 1
+    },
     turnDeadline: m.turnDeadline,
     turnTimeMs: TURN_TIME_MS,
     serverNow: Date.now(),
@@ -1007,9 +1012,17 @@ io.on('connection', (socket) => {
     const nextIdx = findNextOnlineTurnIndex(room, m.turnIndex, '');
     if (nextIdx === -1) return;
 
-    // 【百变危楼】点数 1/6 彩蛋：1点触发下回合轻微侧风，6点下回合强制重铁骰
+    // 【百变危楼】点数 1/6 彩蛋 + 12 层以上优雅旋转圆桌机关（持续 2~3 回合，全端统一同步）
     m.pendingWindEvent = null;
     if ((room.gameMode || 'classic') === 'wild') {
+      const curLayers = m.stackedValues.length;
+      if ((m.tableSpinTurnsLeft || 0) > 0) {
+        m.tableSpinTurnsLeft -= 1;
+      } else if (curLayers >= 12 && (curLayers - (m.lastTableSpinLayer || -99)) >= 4 && Math.random() < 0.28) {
+        m.tableSpinTurnsLeft = Math.random() < 0.5 ? 2 : 3;
+        m.tableSpinDir = Math.random() < 0.5 ? 1 : -1;
+        m.lastTableSpinLayer = curLayers;
+      }
       if (faceVal === 1) {
         const ang = Math.random() * Math.PI * 2;
         m.pendingWindEvent = {

@@ -8,6 +8,7 @@
   const SETTLE_ANG_VEL = 0.09;
   const TURN_TIME_MS = 15000;
   const BEST_KEY = 'lyj_stack_best_layers';
+  const BEST_SCORE_KEY = 'lyj_stack_best_score';
   const AVATARS = ['😎', '🦊', '🐱', '🐼', '🦁', '🐸', '🦄', '🦉'];
   const QUICK_CHATS = ['手别抖！', '歪了歪了', '稳如泰山', '快松手～', '要倒啦！', '牛啊！', '别慌！', '拍桌干扰'];
 
@@ -140,6 +141,33 @@
     } catch (_) {}
   }
 
+  function loadBestScore() {
+    try {
+      return Math.max(0, parseInt(localStorage.getItem(BEST_SCORE_KEY) || '0', 10) || 0);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function saveBestScore(val) {
+    try {
+      localStorage.setItem(BEST_SCORE_KEY, String(Math.max(0, val | 0)));
+    } catch (_) {}
+  }
+
+  function formatScore(n) {
+    return Math.max(0, Math.round(Number(n) || 0)).toLocaleString('en-US');
+  }
+
+  function getRankForScore(score) {
+    const s = Math.max(0, Number(score) || 0);
+    if (s >= 3500) return { label: '👑 危楼之神', cls: 'rank-4' };
+    if (s >= 2200) return { label: '🍎 牛顿克星', cls: 'rank-3' };
+    if (s >= 1200) return { label: '🏗️ 结构大师', cls: 'rank-2' };
+    if (s >= 500) return { label: '🧱 搬砖学徒', cls: 'rank-1' };
+    return { label: '🌱 手抖萌新', cls: 'rank-0' };
+  }
+
   function startGoldConfetti() {
     const canvas = $('victory-fx-canvas');
     if (!canvas) return () => {};
@@ -199,6 +227,14 @@
     stackedValues: [],
     bestLayers: loadBest(),
     sessionBestBaseline: loadBest(),
+    score: 0,
+    displayScore: 0,
+    bestScore: loadBestScore(),
+    sessionBestScoreBaseline: loadBestScore(),
+    brokenScoreRecord: false,
+    perfectCombo: 0,
+    maxCombo: 0,
+    scorePopTimer: null,
     recordCelebrated: false,
     roundPeakTilt: 0,
     roundAligned: false,
@@ -367,18 +403,101 @@
     }, 1200);
   }
 
+  function triggerRecordCelebration(pos) {
+    if (state.recordCelebrated) return;
+    state.recordCelebrated = true;
+    launchSideConfetti(2500);
+    showRecordBanner();
+    if (scene3d) {
+      scene3d.flashBestLine();
+      if (pos) scene3d.spawnRecordRing(pos);
+    }
+    spawnPraiseFloat('破纪录啦!', 'record');
+    window.DiceAudio.speakPraise('new_record', { tier: 'record' });
+  }
+
+  function addScore(points, pos = null) {
+    const pts = Math.max(0, Math.round(Number(points) || 0));
+    if (pts <= 0) return;
+    state.score += pts;
+    const pill = $('score-hud-pill');
+    if (pill) {
+      pill.classList.remove('is-pop');
+      void pill.offsetWidth;
+      pill.classList.add('is-pop');
+      if (state.scorePopTimer) clearTimeout(state.scorePopTimer);
+      state.scorePopTimer = setTimeout(() => {
+        state.scorePopTimer = null;
+        pill.classList.remove('is-pop');
+      }, 220);
+    }
+    if (state.score > state.bestScore) {
+      state.bestScore = state.score;
+      state.brokenScoreRecord = true;
+      saveBestScore(state.score);
+      const bestEl = $('hud-best-score-num');
+      if (bestEl) bestEl.textContent = formatScore(state.bestScore);
+      if (state.sessionBestScoreBaseline > 0 && !state.recordCelebrated) {
+        triggerRecordCelebration(pos);
+      }
+    }
+  }
+
+  function updateScoreComboUI() {
+    const bestEl = $('hud-best-score-num');
+    if (bestEl) bestEl.textContent = formatScore(state.bestScore);
+    const badge = $('combo-badge');
+    if (badge) {
+      if (state.perfectCombo >= 1 && state.phase !== 'WAITING_ROOM' && state.phase !== 'GAMEOVER') {
+        const mult = Math.min(5, state.perfectCombo);
+        badge.textContent = `🔥 x${mult}`;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+  }
+
+  function evaluatePerfectPlacement(settledEntry) {
+    if (!settledEntry || !settledEntry.body || !physics) return false;
+    const p = settledEntry.body.translation();
+    const entries = physics.diceEntries;
+    let refX = 0;
+    let refZ = 0;
+    let refSize = window.DiceConfigRegistry ? window.DiceConfigRegistry.DIE_SIZE : 0.96;
+    if (entries.length >= 2) {
+      const below = entries[entries.length - 2];
+      if (below && below.body && below !== settledEntry) {
+        const bp = below.body.translation();
+        refX = bp.x;
+        refZ = bp.z;
+        refSize = refSize * (below.scale || 1.0);
+      }
+    }
+    const dist = Math.hypot(p.x - refX, p.z - refZ);
+    const threshold = refSize * 0.12;
+    if (dist <= threshold) {
+      state.perfectCombo += 1;
+      if (state.perfectCombo > state.maxCombo) state.maxCombo = state.perfectCombo;
+      const mult = Math.min(5, state.perfectCombo);
+      const bonus = mult * 50;
+      const pos = { x: p.x, y: p.y, z: p.z };
+      addScore(bonus, pos);
+      if (scene3d) scene3d.spawnPerfectRing(pos, mult);
+      window.DiceAudio.perfectComboChime(mult);
+      spawnPraiseFloat(`PERFECT! +${bonus} (x${mult})`, 'milestone');
+      updateScoreComboUI();
+      return true;
+    }
+    state.perfectCombo = 0;
+    updateScoreComboUI();
+    return false;
+  }
+
   function celebrateStackLayer(layers, pos, opts = {}) {
     const isFirstRecord = state.sessionBestBaseline > 0 && layers > state.sessionBestBaseline && !state.recordCelebrated;
     if (isFirstRecord) {
-      state.recordCelebrated = true;
-      launchSideConfetti(2500);
-      showRecordBanner();
-      if (scene3d) {
-        scene3d.flashBestLine();
-        if (pos) scene3d.spawnRecordRing(pos);
-      }
-      spawnPraiseFloat('破纪录啦!', 'record');
-      window.DiceAudio.speakPraise('new_record', { tier: 'record' });
+      triggerRecordCelebration(pos);
       return;
     }
 
@@ -396,9 +515,10 @@
       return;
     }
 
-    // 惊险救回（本回合塔身剧烈晃动 >= 16° 但最终没倒）
+    // 惊险救回（本回合塔身剧烈晃动 >= 16° 但最终没倒 -> +100 赏金）
     if (opts.peakTilt >= 16) {
-      spawnPraiseFloat('还好没倒!', 'close');
+      addScore(100, pos);
+      spawnPraiseFloat('险中求稳 +100!', 'close');
       window.DiceAudio.speakPraise('so_close', { tier: 'close' });
       return;
     }
@@ -411,12 +531,16 @@
         { key: 'smooth', label: '手太稳了!' }
       ];
       const pick = pool[Math.floor(Math.random() * pool.length)];
-      spawnPraiseFloat(pick.label, 'normal');
+      if (!opts.perfectTriggered) {
+        spawnPraiseFloat(pick.label, 'normal');
+      }
       window.DiceAudio.speakPraise(pick.key, { tier: 'normal' });
       return;
     }
 
-    window.DiceAudio.revealChime();
+    if (!opts.perfectTriggered) {
+      window.DiceAudio.revealChime();
+    }
   }
 
   function updateTowerOverlayTags() {
@@ -504,6 +628,16 @@
           bombTag.classList.add('hidden');
         }
       }
+    }
+
+    // 平滑滚动增长总分数字
+    if (state.displayScore !== state.score) {
+      const diff = state.score - state.displayScore;
+      const step = diff > 0 ? Math.max(5, Math.ceil(diff * 0.22)) : Math.min(-5, Math.floor(diff * 0.22));
+      if (Math.abs(diff) <= Math.abs(step)) state.displayScore = state.score;
+      else state.displayScore += step;
+      const scoreEl = $('hud-score-num');
+      if (scoreEl) scoreEl.textContent = formatScore(state.displayScore);
     }
 
     // 高空失重顶部倒计时霓虹提示条
@@ -773,13 +907,13 @@
       strip.classList.remove('is-hidden');
       row.innerHTML = state.stackedValues.map((v) => dieSvgMarkup(v)).join('');
       row.scrollLeft = row.scrollWidth;
-      badge.textContent = state.bonusScore > 0
-        ? `${placedCount} 层 · ${placedCount + state.bonusScore} 分`
-        : `${placedCount} 层`;
+      badge.textContent = `${placedCount} 层`;
     } else {
       strip.classList.add('is-hidden');
       row.innerHTML = '';
     }
+
+    updateScoreComboUI();
 
     if (scene3d) {
       $('diag-tremor').textContent = scene3d.getCurrentTremorAmplitude().toFixed(3);
@@ -890,6 +1024,14 @@
     state.stackedValues = Array.isArray(matchPayload.stackedValues) ? matchPayload.stackedValues.slice() : [];
     if (state.stackedValues.length === 0) {
       state.sessionBestBaseline = (state.currentRoom && state.currentRoom.bestLayers) || 0;
+      state.sessionBestScoreBaseline = state.bestScore;
+      state.score = 0;
+      state.displayScore = 0;
+      state.brokenScoreRecord = false;
+      state.perfectCombo = 0;
+      state.maxCombo = 0;
+      const scEl = $('hud-score-num');
+      if (scEl) scEl.textContent = '0';
       state.recordCelebrated = false;
       state.lastBestLineVal = -1;
     }
@@ -1029,6 +1171,22 @@
     if (modeEl) modeEl.textContent = modeKey === 'wild' ? '百变危楼' : '经典模式';
     const cEl = $('gameover-culprit');
     if (cEl) cEl.textContent = '翻车元凶：' + (CULPRIT_TEXT[culpritId] || CULPRIT_TEXT.normal);
+
+    const scoreEl = $('sum-score');
+    if (scoreEl) scoreEl.textContent = formatScore(state.score);
+    const bestScoreEl = $('sum-best-score');
+    if (bestScoreEl) bestScoreEl.textContent = formatScore(state.bestScore);
+    const comboEl = $('sum-max-combo');
+    if (comboEl) comboEl.textContent = `x${state.maxCombo}`;
+    const newBadge = $('score-new-badge');
+    if (newBadge) newBadge.classList.toggle('hidden', !state.brokenScoreRecord);
+
+    const rank = getRankForScore(state.score);
+    const rankEl = $('gameover-rank-badge');
+    if (rankEl) {
+      rankEl.textContent = rank.label;
+      rankEl.className = `rank-badge ${rank.cls}`;
+    }
   }
 
   function triggerCollapse(reason) {
@@ -1144,11 +1302,19 @@
     state.stackedValues = [];
     state.wildHistory = [];
     state.bonusScore = 0;
+    state.score = 0;
+    state.displayScore = 0;
+    state.brokenScoreRecord = false;
+    state.perfectCombo = 0;
+    state.maxCombo = 0;
+    const scResetEl = $('hud-score-num');
+    if (scResetEl) scResetEl.textContent = '0';
     state.lastZeroGLayer = -99;
     if (scene3d) scene3d.setZeroGVisual(false);
     const stageReset = $('stage-wrap');
     if (stageReset) stageReset.classList.remove('is-zerog');
     state.sessionBestBaseline = state.bestLayers;
+    state.sessionBestScoreBaseline = state.bestScore;
     state.recordCelebrated = false;
     state.roundPeakTilt = 0;
     state.roundAligned = false;
@@ -1237,12 +1403,18 @@
     }
 
     const settledPos = entry && entry.body ? entry.body.translation() : null;
+    const settledPosObj = settledPos ? { x: settledPos.x, y: settledPos.y, z: settledPos.z } : null;
     const isMiniBonus = !!(entry.config && entry.config.id === 'mini');
+    // 1) 基础层数分 +100
+    addScore(100, settledPosObj);
+    // 2) 完美对齐连击判定（偏差 <= 12% 骰子边长 -> x1 +50 ... x5 +250）
+    const perfectTriggered = evaluatePerfectPlacement(entry);
+    // 3) 迷你骰赏金 +200
     if (isMiniBonus) {
-      state.bonusScore += 1;
+      addScore(200, settledPosObj);
     }
-    if (entry.config && entry.config.id === 'glue' && settledPos) {
-      scene3d.spawnGlueSparkles({ x: settledPos.x, y: settledPos.y, z: settledPos.z });
+    if (entry.config && entry.config.id === 'glue' && settledPosObj) {
+      scene3d.spawnGlueSparkles(settledPosObj);
     }
     state.stackedValues.push(faceVal);
     const layers = state.stackedValues.length;
@@ -1260,7 +1432,7 @@
         state.pendingForceHeavyIron = true;
         showToast(`✓ 第 ${layers} 层稳住（6点）· 下回合强制重铁骰！`);
       } else if (isMiniBonus) {
-        showToast(`💎 迷你骰稳住！双倍得分 MINI x2！`);
+        showToast(`💎 迷你骰稳住！额外赏金 +200 分！`);
       } else if (layers > state.bestLayers) {
         showToast(`✨ 突破纪录！已稳住 ${layers} 层`);
       } else {
@@ -1280,13 +1452,13 @@
       showToast(`✓ 第 ${layers} 层稳住 · 朝上 ${faceVal} 点`);
     }
     if (isMiniBonus) {
-      spawnPraiseFloat('MINI x2!', 'milestone');
-      window.DiceAudio.speakPraise('Mini double!', { tier: 'milestone', rate: 1.12 });
+      spawnPraiseFloat('MINI +200!', 'milestone');
+      window.DiceAudio.speakPraise('awesome', { tier: 'milestone' });
     } else {
       celebrateStackLayer(
         layers,
-        settledPos ? { x: settledPos.x, y: settledPos.y, z: settledPos.z } : null,
-        { peakTilt: state.roundPeakTilt, aligned: state.roundAligned }
+        settledPosObj,
+        { peakTilt: state.roundPeakTilt, aligned: state.roundAligned, perfectTriggered }
       );
     }
     prepareSoloAim();
@@ -1696,7 +1868,8 @@
       if (data.kind === 'bomb_defused') {
         if (scene3d) scene3d.setBombVisualState(data.id, 'defused', 0);
         window.DiceAudio.bombDefuseSound();
-        spawnPraiseFloat('DEFUSED +2!', 'milestone');
+        addScore(300, pos);
+        spawnPraiseFloat('拆弹成功 +300!', 'milestone');
       } else if (data.kind === 'bomb_exploded') {
         if (scene3d) scene3d.setBombVisualState(data.id, 'exploded', 0);
         window.DiceAudio.bombExplodeSound();
@@ -1713,7 +1886,8 @@
         window.DiceAudio.motorBuzzSound(2500);
       } else if (data.kind === 'motor_done') {
         if (scene3d) scene3d.setMotorActive(data.id, false);
-        spawnPraiseFloat('STABLE +1!', 'normal');
+        addScore(150, pos);
+        spawnPraiseFloat('抗震成功 +150!', 'normal');
       } else if (data.kind === 'glass_cracked') {
         if (scene3d) scene3d.setGlassCracked(data.id);
         window.DiceAudio.glassCrackSound();
@@ -1735,7 +1909,8 @@
         const stEl = $('stage-wrap');
         if (stEl) stEl.classList.remove('is-zerog');
       } else if (data.kind === 'zerog_survived') {
-        spawnPraiseFloat('ZERO-G SURVIVED +3!', 'milestone');
+        addScore(300, pos);
+        spawnPraiseFloat('失重存活 +300!', 'milestone');
         window.DiceAudio.victoryChord();
         window.DiceAudio.playVoice('awesome');
       }
@@ -1753,12 +1928,15 @@
         ? `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到你！`
         : `✓ ${data.passedByName} 稳住 ${data.lastTopFaceValue} 点 · 轮到 ${data.activeName}`;
       applyOnlineMatchTurn(data, tip);
+      addScore(100, lastPos);
+      const topEntry = physics.diceEntries[physics.diceEntries.length - 1];
+      const perfectOnline = evaluatePerfectPlacement(topEntry);
       if (lastDie && lastDie.configId === 'mini') {
-        state.bonusScore += 1;
-        spawnPraiseFloat('MINI x2!', 'milestone');
-        window.DiceAudio.speakPraise('Mini double!', { tier: 'milestone', rate: 1.12 });
+        addScore(200, lastPos);
+        spawnPraiseFloat('MINI +200!', 'milestone');
+        window.DiceAudio.speakPraise('awesome', { tier: 'milestone' });
       } else {
-        celebrateStackLayer(newLayers, lastPos, { peakTilt: state.roundPeakTilt, aligned: state.roundAligned });
+        celebrateStackLayer(newLayers, lastPos, { peakTilt: state.roundPeakTilt, aligned: state.roundAligned, perfectTriggered: perfectOnline });
       }
       // 联机权威端：若上一颗刚落稳的是拆弹/沙漏/马达骰，在新回合悬空骰生成后激活机制
       if (state.isAuthority && lastDie) {
@@ -2163,7 +2341,11 @@
     });
     $('btn-drawer-reset-best').addEventListener('click', () => {
       state.bestLayers = 0;
+      state.bestScore = 0;
+      state.sessionBestBaseline = 0;
+      state.sessionBestScoreBaseline = 0;
       saveBest(0);
+      saveBestScore(0);
       updateHudUI();
       showToast('已清空本地最高纪录');
     });
@@ -2230,12 +2412,13 @@
       physics = new window.DiceStackPhysics({
         RAPIER: window.RAPIER,
         onBombDefused: (entry) => {
-          state.bonusScore += 2;
+          const bp = entry && entry.body ? entry.body.translation() : null;
+          addScore(300, bp ? { x: bp.x, y: bp.y, z: bp.z } : null);
           if (scene3d) scene3d.setBombVisualState(entry.id, 'defused', 0);
           window.DiceAudio.bombDefuseSound();
-          spawnPraiseFloat('DEFUSED +2!', 'milestone');
-          window.DiceAudio.speakPraise('Defused! Awesome!', { tier: 'milestone', rate: 1.12 });
-          showToast('💚 拆弹成功！额外奖励 +2 分！');
+          spawnPraiseFloat('拆弹成功 +300!', 'milestone');
+          window.DiceAudio.speakPraise('awesome', { tier: 'milestone' });
+          showToast('💚 拆弹成功！赏金 +300 分！');
           emitSpecial('bomb_defused', { id: entry.id });
           updateHudUI();
         },
@@ -2271,10 +2454,10 @@
         onMotorFinished: (entryId) => {
           if (scene3d) scene3d.setMotorActive(entryId, false);
           if (state.phase !== 'COLLAPSING' && state.phase !== 'GAMEOVER') {
-            state.bonusScore += 1;
-            spawnPraiseFloat('STABLE +1!', 'normal');
-            window.DiceAudio.speakPraise('Stable!', { tier: 'normal', rate: 1.12 });
-            showToast('⚡ 抗震成功！STABLE +1 分');
+            addScore(150);
+            spawnPraiseFloat('抗震成功 +150!', 'normal');
+            window.DiceAudio.speakPraise('smooth', { tier: 'normal' });
+            showToast('⚡ 抗震成功！赏金 +150 分');
             emitSpecial('motor_done', { id: entryId });
             updateHudUI();
           }
@@ -2312,11 +2495,11 @@
         },
         onZeroGSurvived: () => {
           if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') return;
-          state.bonusScore += 3;
-          spawnPraiseFloat('ZERO-G SURVIVED +3!', 'milestone');
+          addScore(300);
+          spawnPraiseFloat('失重存活 +300!', 'milestone');
           window.DiceAudio.victoryChord();
           window.DiceAudio.playVoice('awesome');
-          showToast('🌌 失重生存成功！额外奖励 +3 分！');
+          showToast('🌌 高空失重存活！赏金 +300 分！');
           emitSpecial('zerog_survived');
           updateHudUI();
         },

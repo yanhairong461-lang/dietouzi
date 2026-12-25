@@ -766,6 +766,30 @@
       });
     }
 
+    // 完美对齐连击清脆升调提示音（combo 1~5 音高逐级攀升）
+    perfectComboChime(combo = 1) {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const c = Math.max(1, Math.min(5, Number(combo) || 1));
+      const baseFreq = 587.33 * Math.pow(1.12246, c - 1); // 每连击升一全音
+      [baseFreq, baseFreq * 1.25, baseFreq * 1.5].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const t = now + idx * 0.042;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.068 * this.voiceDuck, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.24);
+      });
+    }
+
     // 拆弹倒计时“滴滴”音效
     bombBeep(urgent = false) {
       if (this.muted) return;

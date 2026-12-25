@@ -1762,6 +1762,168 @@ button.room-pill:active {
   transition: background 0.6s ease;
 }
 
+/* ====== 左上角实时得分胶囊 + Perfect 连击徽章 ====== */
+.score-hud-wrap {
+  position: fixed;
+  top: calc(92px + env(safe-area-inset-top, 0px));
+  left: 14px;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.score-hud-pill {
+  padding: 5px 11px 4px;
+  border-radius: 14px;
+  background: rgba(6, 16, 40, 0.62);
+  border: 1px solid rgba(236, 211, 156, 0.45);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--glass-highlight), 0 6px 18px rgba(0, 0, 0, 0.30);
+  transition: transform 0.16s cubic-bezier(0.22, 1.4, 0.36, 1), border-color 0.2s ease;
+}
+
+.score-hud-pill.is-pop {
+  transform: scale(1.1);
+  border-color: rgba(250, 218, 122, 0.95);
+}
+
+.score-main-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1.1;
+}
+
+.score-k {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(242, 220, 166, 0.85);
+}
+
+.score-v {
+  font-size: 16px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff8e7;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.score-best-row {
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(250, 246, 238, 0.66);
+  letter-spacing: 0.04em;
+}
+
+.combo-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.88), rgba(245, 158, 11, 0.92));
+  border: 1px solid rgba(254, 240, 138, 0.92);
+  color: #fffbeb;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.55);
+  animation: comboPop 0.25s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes comboPop {
+  0% { transform: scale(0.7); opacity: 0.5; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* ====== 结算卡：总分高亮 + 段位称号 + 4格数据 ====== */
+.rank-badge {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+}
+
+.rank-badge.rank-0 {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(134, 239, 172, 0.65);
+  color: #bbf7d0;
+}
+
+.rank-badge.rank-1 {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(125, 211, 252, 0.68);
+  color: #bae6fd;
+}
+
+.rank-badge.rank-2 {
+  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(216, 180, 254, 0.75);
+  color: #f3e8ff;
+}
+
+.rank-badge.rank-3 {
+  background: rgba(249, 115, 22, 0.24);
+  border-color: rgba(253, 186, 116, 0.85);
+  color: #ffedd5;
+}
+
+.rank-badge.rank-4 {
+  background: linear-gradient(110deg, rgba(161, 98, 7, 0.72), rgba(234, 179, 8, 0.82), rgba(161, 98, 7, 0.72));
+  border-color: #fef08a;
+  color: #fffdf0;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.55);
+}
+
+.result-score-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.result-score-k {
+  font-size: 11px;
+  color: rgba(250, 246, 238, 0.68);
+  letter-spacing: 0.08em;
+}
+
+.result-score-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.result-score-v {
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: #ffe694;
+  text-shadow: 0 2px 14px rgba(247, 206, 88, 0.45);
+}
+
+.score-new-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eab308, #f59e0b);
+  color: #291502;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.65);
+}
+
+.victory-card.result-compact .summary-stats.summary-stats-4 {
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
 /* ====== 底部固定材质状态栏 ====== */
 .bottom-dock .material-pill {
   margin-bottom: 8px;

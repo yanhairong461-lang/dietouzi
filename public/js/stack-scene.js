@@ -1779,6 +1779,20 @@
       this._emitFx(pos.x, pos.y + 0.1, pos.z, 10, { color: [1.0, 0.82, 0.36], speed: 0.8, up: 0.9, life: 0.95, grav: -0.35 });
     }
 
+    // 完美对齐连击微光扩散 + 金色星点
+    spawnPerfectRing(pos, combo = 1) {
+      if (!pos) return;
+      this.spawnRecordRing(pos);
+      const cnt = Math.min(12, 5 + (combo || 1) * 2);
+      this._emitFx(pos.x, pos.y + 0.12, pos.z, cnt, {
+        color: [1.0, 0.88, 0.42],
+        speed: 1.2,
+        up: 1.3,
+        life: 0.72,
+        grav: 1.8
+      });
+    }
+
     // 破纪录持续刷新时的微弱星光粒子
     spawnRecordSparkles(pos) {
       if (!pos) return;

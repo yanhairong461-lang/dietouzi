@@ -47,6 +47,18 @@
       <button id="btn-overview-toggle" class="btn-overview-toggle" type="button" aria-pressed="false" title="切换全景预览视角 (快捷键 V)">🔭 全景</button>
     </div>
 
+    <!-- 左上角极简总分胶囊 + Perfect 连击徽章（避开顶部栏与主操作区） -->
+    <div id="score-hud-wrap" class="score-hud-wrap" aria-live="polite">
+      <div id="score-hud-pill" class="score-hud-pill">
+        <div class="score-main-row">
+          <span class="score-k">SCORE</span>
+          <span id="hud-score-num" class="score-v">0</span>
+        </div>
+        <div class="score-best-row">BEST <span id="hud-best-score-num">0</span></div>
+      </div>
+      <div id="combo-badge" class="combo-badge hidden">🔥 x1</div>
+    </div>
+
     <!-- 顶部中央：联机回合栏 + 15s 倒计时 / 屏息稳定进度条 / 操作微提示 -->
     <div class="top-center-stack">
       <!-- 联机回合头像席位与状态栏 -->
@@ -253,24 +265,37 @@
           <img class="victory-logo" src="assets/logo.png" alt="来一局" />
         </div>
         <div id="gameover-title" class="victory-title">骰塔倒塌</div>
+        <div id="gameover-rank-badge" class="rank-badge rank-0">🌱 手抖萌新</div>
+        <div class="result-score-hero">
+          <span class="result-score-k">本局总分</span>
+          <div class="result-score-row">
+            <span id="sum-score" class="result-score-v">0</span>
+            <span id="score-new-badge" class="score-new-badge hidden">新纪录!</span>
+          </div>
+        </div>
         <div id="gameover-sub" class="victory-sub">本局稳住 0 层</div>
         <div id="gameover-reason" class="victory-verdict">重心失衡</div>
         <div id="gameover-culprit" class="culprit-chip">翻车元凶：—</div>
 
-        <div class="summary-stats">
+        <div class="summary-stats summary-stats-4">
           <div class="sum-chip">
-            <span class="sum-k">本局模式</span>
-            <span class="sum-v sum-v-text" id="sum-mode">经典模式</span>
+            <span class="sum-k">历史最高分</span>
+            <span class="sum-v" id="sum-best-score">0</span>
           </div>
           <div class="sum-chip">
             <span class="sum-k">最终层数</span>
             <span class="sum-v" id="sum-layers">0</span>
           </div>
           <div class="sum-chip">
-            <span class="sum-k">历史最高</span>
-            <span class="sum-v" id="sum-best">0</span>
+            <span class="sum-k">最高连击</span>
+            <span class="sum-v" id="sum-max-combo">x0</span>
+          </div>
+          <div class="sum-chip">
+            <span class="sum-k">本局模式</span>
+            <span class="sum-v sum-v-text" id="sum-mode">经典模式</span>
           </div>
         </div>
+        <span id="sum-best" class="hidden">0</span>
 
         <div id="gameover-dice-list" class="gameover-dice-list hidden"></div>
 

@@ -389,39 +389,63 @@
       osc.stop(now + dur + 0.03);
     }
 
-    // 侧风彩蛋音效：柔和带通扫频风声
-    windSound() {
+    // 侧风彩蛋音效：明显的呼啸风声（双层扫频 + 啸叫共振，持续约 1.5s）
+    windSound(durationMs = 1500) {
       if (this.muted) return;
       const ctx = this.ensureReadyCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
-      const dur = 0.95;
+      const dur = Math.max(0.9, Math.min(2.4, (durationMs || 1500) / 1000));
       const len = Math.floor(ctx.sampleRate * dur);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < len; i++) {
         data[i] = Math.random() * 2 - 1;
       }
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
 
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.setValueAtTime(1.8, now);
-      bp.frequency.setValueAtTime(280, now);
-      bp.frequency.exponentialRampToValueAtTime(920, now + 0.35);
-      bp.frequency.exponentialRampToValueAtTime(340, now + dur);
+      // 层1：主呼啸气流（宽带扫频）
+      const src1 = ctx.createBufferSource();
+      src1.buffer = buf;
+      const bp1 = ctx.createBiquadFilter();
+      bp1.type = 'bandpass';
+      bp1.Q.setValueAtTime(1.6, now);
+      bp1.frequency.setValueAtTime(240, now);
+      bp1.frequency.exponentialRampToValueAtTime(860, now + dur * 0.35);
+      bp1.frequency.exponentialRampToValueAtTime(520, now + dur * 0.68);
+      bp1.frequency.exponentialRampToValueAtTime(220, now + dur);
 
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.11 * this.voiceDuck, now + 0.25);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      const g1 = ctx.createGain();
+      g1.gain.setValueAtTime(0.0001, now);
+      g1.gain.linearRampToValueAtTime(0.22 * this.voiceDuck, now + dur * 0.24);
+      g1.gain.linearRampToValueAtTime(0.16 * this.voiceDuck, now + dur * 0.65);
+      g1.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-      src.connect(bp);
-      bp.connect(g);
-      g.connect(ctx.destination);
-      src.start(now);
-      src.stop(now + dur + 0.05);
+      src1.connect(bp1);
+      bp1.connect(g1);
+      g1.connect(ctx.destination);
+      src1.start(now);
+      src1.stop(now + dur + 0.05);
+
+      // 层2：高Q风哨呼啸（营造“阵风掠过”的紧张听感）
+      const src2 = ctx.createBufferSource();
+      src2.buffer = buf;
+      const bp2 = ctx.createBiquadFilter();
+      bp2.type = 'bandpass';
+      bp2.Q.setValueAtTime(7.5, now);
+      bp2.frequency.setValueAtTime(620, now);
+      bp2.frequency.exponentialRampToValueAtTime(1480, now + dur * 0.38);
+      bp2.frequency.exponentialRampToValueAtTime(680, now + dur);
+
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.0001, now);
+      g2.gain.linearRampToValueAtTime(0.085 * this.voiceDuck, now + dur * 0.3);
+      g2.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src2.connect(bp2);
+      bp2.connect(g2);
+      g2.connect(ctx.destination);
+      src2.start(now);
+      src2.stop(now + dur + 0.05);
     }
 
     // 分材质倒塌音效

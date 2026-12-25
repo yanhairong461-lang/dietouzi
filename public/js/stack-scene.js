@@ -1510,6 +1510,61 @@
       this._emitFx(pos.x, pos.y + 0.1, pos.z, 10, { color: [1.0, 0.82, 0.36], speed: 0.8, up: 0.9, life: 0.95, grav: -0.35 });
     }
 
+    // 侧风视听特效：半透明白色风线掠过 + 相机轻度左右摇晃后平滑回正
+    _initWindStreaks() {
+      const THREE = window.THREE;
+      this._windGroup = new THREE.Group();
+      this._windGroup.visible = false;
+      this._windStreaks = [];
+      const count = 9;
+      for (let i = 0; i < count; i++) {
+        const len = 1.6 + Math.random() * 1.4;
+        const geo = new THREE.PlaneGeometry(len, 0.036 + Math.random() * 0.02);
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        this._windGroup.add(mesh);
+        this._windStreaks.push({
+          mesh,
+          mat,
+          offset: (i / count) * 8.5 - 4.2,
+          yOff: -0.6 + (i / count) * 3.0 + (Math.random() - 0.5) * 0.35,
+          zOff: (Math.random() - 0.5) * 2.8,
+          speed: 7.5 + Math.random() * 4.5,
+          maxOp: 0.26 + Math.random() * 0.24
+        });
+      }
+      this.scene.add(this._windGroup);
+      this._windFx = null;
+      this._windCamSway = 0;
+    }
+
+    triggerWindEffect(dir = { x: 1, y: 0, z: 0 }, durationMs = 1500) {
+      if (!this._windGroup) this._initWindStreaks();
+      const len = Math.hypot(dir.x || 0, dir.z || 0) || 1;
+      const dx = (dir.x || 1) / len;
+      const dz = (dir.z || 0) / len;
+      this._windFx = {
+        elapsed: 0,
+        duration: Math.max(0.6, (durationMs || 1500) / 1000),
+        dirX: dx,
+        dirZ: dz,
+        yaw: Math.atan2(-dz, dx)
+      };
+      this._windGroup.rotation.y = this._windFx.yaw;
+      this._windGroup.visible = true;
+      for (let i = 0; i < this._windStreaks.length; i++) {
+        const st = this._windStreaks[i];
+        st.offset = -4.2 - Math.random() * 3.2;
+      }
+    }
+
     triggerSquash(id, strength = 1) {
       const node = this.dynamicMeshes.find((n) => n.id === Number(id));
       if (!node) return;
@@ -1760,8 +1815,38 @@
         shz = (Math.random() - 0.5) * this.shakeAmp;
         this.shakeAmp *= Math.exp(-9 * dt);
       }
-      this.camera.position.set(cx + shx, cy + shy, cz + shz);
-      this.camera.lookAt(0, this.camLookY, 0);
+      // 侧风白色风线与相机左右摇晃更新
+      let targetWindSway = 0;
+      if (this._windFx && this._windGroup) {
+        this._windFx.elapsed += dt;
+        const wt = this._windFx.elapsed / this._windFx.duration;
+        if (wt >= 1) {
+          this._windFx = null;
+          this._windGroup.visible = false;
+        } else {
+          const env = Math.sin(wt * Math.PI);
+          // 先左后右再轻微回弹的紧张相机晃动
+          targetWindSway = env * Math.sin(wt * Math.PI * 2.5) * 0.24;
+          const baseY = Math.max(0.8, this.camLookY);
+          for (let i = 0; i < this._windStreaks.length; i++) {
+            const st = this._windStreaks[i];
+            st.offset += st.speed * dt;
+            if (st.offset > 4.6) st.offset = -4.6;
+            st.mesh.position.set(st.offset, Math.max(0.25, baseY + st.yOff), st.zOff);
+            const edgeFade = 1 - Math.min(1, Math.abs(st.offset) / 4.6);
+            st.mat.opacity = st.maxOp * env * edgeFade;
+          }
+        }
+      }
+      this._windCamSway = (this._windCamSway || 0) + (targetWindSway - (this._windCamSway || 0)) * (1 - Math.exp(-7.5 * dt));
+      if (Math.abs(this._windCamSway) < 0.0005 && !this._windFx) {
+        this._windCamSway = 0;
+      }
+      const swayRightX = Math.cos(this.orbitYaw) * (this._windCamSway || 0);
+      const swayRightZ = -Math.sin(this.orbitYaw) * (this._windCamSway || 0);
+
+      this.camera.position.set(cx + shx + swayRightX, cy + shy, cz + shz + swayRightZ);
+      this.camera.lookAt(swayRightX * 0.35, this.camLookY, swayRightZ * 0.35);
       this._updateFx(dt);
 
       // 主光与阴影正交框跟随塔高平滑上移，保证高塔顶部与底座阴影始终清晰锐利

@@ -474,19 +474,22 @@
         if (t >= 1) {
           this.activeWind = null;
         } else {
-          const env = Math.sin(t * Math.PI); // 平滑阵风包络
+          // 左右往复正弦波微力：先轻推再轻轻回拉，净冲量接近 0，平衡塔绝不会被吹倒
+          const env = Math.sin(t * Math.PI);
+          const wave = Math.sin(t * Math.PI * 2);
           const dir = this.activeWind.dir;
-          const str = this.activeWind.strength * env;
-          for (let i = 0; i < this.diceEntries.length; i++) {
+          const str = this.activeWind.strength * env * wave;
+          const n = this.diceEntries.length;
+          const startIdx = n <= 2 ? 1 : Math.max(1, Math.floor(n * 0.35));
+          for (let i = startIdx; i < n; i++) {
             const entry = this.diceEntries[i];
             const b = entry.body;
             b.wakeUp();
-            const y = Math.max(0.4, b.translation().y);
-            const hMul = 0.85 + Math.min(2.2, y * 0.32);
-            const imp = str * hMul * subDt * 2.0;
-            b.applyImpulse({ x: dir.x * imp, y: dir.y * imp, z: dir.z * imp }, true);
-            // 侧风作用在骰子上半部产生的微倾覆力矩
-            const torqueScale = imp * DIE_HALF * 0.2;
+            const frac = (i - startIdx + 1) / Math.max(1, n - startIdx);
+            const hMul = 0.45 + frac * 0.75;
+            const imp = str * hMul * subDt * 2.2;
+            b.applyImpulse({ x: dir.x * imp, y: 0, z: dir.z * imp }, true);
+            const torqueScale = imp * DIE_HALF * 0.32;
             b.applyTorqueImpulse({
               x: -dir.z * torqueScale,
               y: 0,

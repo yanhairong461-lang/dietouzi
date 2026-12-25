@@ -329,8 +329,9 @@
       const str = windEvent.strength || 0.2;
       const dur = windEvent.durationMs || 1500;
       physics.applyWind(dir, str, dur);
-      window.DiceAudio.windSound();
-      showToast('🌬️ 1点彩蛋！短暂侧风来袭');
+      if (scene3d) scene3d.triggerWindEffect(dir, dur);
+      window.DiceAudio.windSound(dur);
+      showToast('🌬️ 1点彩蛋！侧风来袭');
     }, 450);
   }
 
@@ -607,8 +608,11 @@
         if (state.isAuthority) {
           scheduleWildWind(matchPayload.windEvent);
         } else {
-          window.DiceAudio.windSound();
-          showToast('🌬️ 1点彩蛋！短暂侧风来袭');
+          const wDir = matchPayload.windEvent.dir || { x: 1, y: 0, z: 0 };
+          const wDur = matchPayload.windEvent.durationMs || 1500;
+          if (scene3d) scene3d.triggerWindEffect(wDir, wDur);
+          window.DiceAudio.windSound(wDur);
+          showToast('🌬️ 1点彩蛋！侧风来袭');
         }
       }
     } else if (matchPayload.turnPhase === 'simulating') {
@@ -1318,8 +1322,13 @@
       if (ev.type === 'TABLE_SLAP' && state.isAuthority && physics.diceEntries.length > 0) {
         physics.triggerTableShake(ev.data && ev.data.intensity ? ev.data.intensity : 0.85, 420);
         showSpeechBubble('💥 拍了拍桌子！', ev.fromName, ev.fromAvatar);
-      } else if (ev.type === 'WIND_GUST' && state.isAuthority && physics.diceEntries.length > 0) {
-        physics.applyWind(ev.data && ev.data.dir ? ev.data.dir : { x: 1, y: 0, z: 0 }, 1.1, 1000);
+      } else if (ev.type === 'WIND_GUST' && physics.diceEntries.length > 0) {
+        const wDir = ev.data && ev.data.dir ? ev.data.dir : { x: 1, y: 0, z: 0 };
+        if (state.isAuthority) {
+          physics.applyWind(wDir, 0.22, 1500);
+        }
+        if (scene3d) scene3d.triggerWindEffect(wDir, 1500);
+        window.DiceAudio.windSound(1500);
         showSpeechBubble('🌬️ 吹了一口风！', ev.fromName, ev.fromAvatar);
       }
       state.interactHandlers.forEach((fn) => {
@@ -1641,8 +1650,11 @@
       if (state.mode === 'online' && state.socket) {
         state.socket.emit('stack_interact', { type: 'WIND_GUST', data: { dir: { x: 1, y: 0, z: 0.2 } } });
       } else if (physics.diceEntries.length > 0) {
-        physics.applyWind({ x: 1, y: 0, z: 0.25 }, 1.2, 1200);
-        showToast('已触发阵风（applyWind）');
+        const wDir = { x: 1, y: 0, z: 0.25 };
+        physics.applyWind(wDir, 0.22, 1500);
+        if (scene3d) scene3d.triggerWindEffect(wDir, 1500);
+        window.DiceAudio.windSound(1500);
+        showToast('已触发侧风（applyWind）');
       }
     });
 

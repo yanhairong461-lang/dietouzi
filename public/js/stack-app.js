@@ -11,6 +11,8 @@
   const BEST_SCORE_KEY = 'lyj_stack_best_score';
   const BEST_CLASSIC_KEY = 'lyj_stack_best_layers_classic';
   const BEST_SCORE_CLASSIC_KEY = 'lyj_stack_best_score_classic';
+  const PLAYER_ID_KEY = 'lyj_stack_player_id';
+  const RECORD_META_KEY = 'lyj_stack_record_meta_v1';
   const AVATARS = ['😎', '🦊', '🐱', '🐼', '🦁', '🐸', '🦄', '🦉'];
   const QUICK_CHATS = ['手别抖！', '歪了歪了', '稳如泰山', '快松手～', '要倒啦！', '牛啊！', '别慌！', '拍桌干扰'];
 
@@ -24,13 +26,14 @@
   };
 
   function getOrCreateToken() {
-    let token = localStorage.getItem('tth_player_token');
+    let token = localStorage.getItem(PLAYER_ID_KEY) || localStorage.getItem('tth_player_token');
     if (!token) {
       token = (window.crypto && crypto.randomUUID)
         ? crypto.randomUUID()
         : `p_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      localStorage.setItem('tth_player_token', token);
     }
+    localStorage.setItem(PLAYER_ID_KEY, token);
+    localStorage.setItem('tth_player_token', token);
     return token;
   }
 
@@ -174,6 +177,188 @@
     try {
       localStorage.setItem(key, String(Math.max(0, val | 0)));
     } catch (_) {}
+    updateLocalRecordMeta(mode, { bestScore: Math.max(0, val | 0) });
+  }
+
+  function loadRecordMeta() {
+    const fallback = {
+      wild: { bestScore: loadBestScore('wild'), bestLayer: loadBest('wild'), achievedAt: 0 },
+      classic: { bestScore: loadBestScore('classic'), bestLayer: loadBest('classic'), achievedAt: 0 }
+    };
+    try {
+      const raw = localStorage.getItem(RECORD_META_KEY);
+      if (!raw) return fallback;
+      const p = JSON.parse(raw);
+      return {
+        wild: {
+          bestScore: Math.max(fallback.wild.bestScore, Number(p && p.wild && p.wild.bestScore) || 0),
+          bestLayer: Math.max(fallback.wild.bestLayer, Number(p && p.wild && p.wild.bestLayer) || 0),
+          achievedAt: Number(p && p.wild && p.wild.achievedAt) || 0
+        },
+        classic: {
+          bestScore: Math.max(fallback.classic.bestScore, Number(p && p.classic && p.classic.bestScore) || 0),
+          bestLayer: Math.max(fallback.classic.bestLayer, Number(p && p.classic && p.classic.bestLayer) || 0),
+          achievedAt: Number(p && p.classic && p.classic.achievedAt) || 0
+        }
+      };
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function updateLocalRecordMeta(mode, patch = {}) {
+    const m = mode === 'classic' ? 'classic' : 'wild';
+    const meta = loadRecordMeta();
+    const cur = meta[m];
+    const nextScore = patch.bestScore != null ? Math.max(cur.bestScore, patch.bestScore) : cur.bestScore;
+    const nextLayer = patch.bestLayer != null ? Math.max(cur.bestLayer, patch.bestLayer) : cur.bestLayer;
+    const improved = nextScore > cur.bestScore || nextLayer > cur.bestLayer;
+    meta[m] = {
+      bestScore: nextScore,
+      bestLayer: nextLayer,
+      achievedAt: improved ? Date.now() : (cur.achievedAt || Date.now())
+    };
+    try {
+      localStorage.setItem(RECORD_META_KEY, JSON.stringify(meta));
+    } catch (_) {}
+    return meta[m];
+  }
+
+  function toApiLbMode(mode) {
+    return mode === 'classic' ? 'classic' : 'chaos';
+  }
+
+  function submitLeaderboardRecord(mode = state.gameMode) {
+    const m = mode === 'classic' ? 'classic' : 'wild';
+    const bestScore = loadBestScore(m);
+    const bestLayer = loadBest(m);
+    if (bestScore <= 0 && bestLayer <= 0) return Promise.resolve(null);
+    const meta = updateLocalRecordMeta(m, { bestScore, bestLayer });
+    return fetch('/api/leaderboard/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerId: state.token,
+        name: state.name,
+        avatar: state.avatar,
+        mode: toApiLbMode(m),
+        bestScore: meta.bestScore,
+        bestLayer: meta.bestLayer,
+        achievedAt: meta.achievedAt || Date.now()
+      })
+    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  }
+
+  function syncLeaderboardProfile() {
+    return fetch('/api/leaderboard/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerId: state.token,
+        name: state.name,
+        avatar: state.avatar
+      })
+    }).catch(() => {});
+  }
+
+  // 启动静默自愈同步：若本地有最高纪录但服务端缺失或偏低（如 Render 重启清空文件），自动静默补传
+  function syncLeaderboardOnBoot() {
+    ['wild', 'classic'].forEach((m) => {
+      const localScore = loadBestScore(m);
+      const localLayer = loadBest(m);
+      if (localScore <= 0 && localLayer <= 0) return;
+      const apiMode = toApiLbMode(m);
+      fetch(`/api/leaderboard?mode=${apiMode}&playerId=${encodeURIComponent(state.token)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || !data.ok) return;
+          const me = data.me;
+          if (!me || me.bestScore < localScore || me.bestLayer < localLayer) {
+            submitLeaderboardRecord(m);
+          }
+        })
+        .catch(() => {});
+    });
+  }
+
+  let _lbActiveTab = 'chaos';
+  function openLeaderboardModal(initialMode) {
+    _lbActiveTab = toApiLbMode(initialMode || state.gameMode);
+    const modal = $('leaderboard-modal');
+    if (modal) modal.classList.remove('hidden');
+    renderLeaderboardTab(_lbActiveTab);
+  }
+
+  function renderLeaderboardTab(apiMode) {
+    _lbActiveTab = apiMode === 'classic' ? 'classic' : 'chaos';
+    const bChaos = $('btn-lb-chaos');
+    const bClassic = $('btn-lb-classic');
+    if (bChaos) {
+      bChaos.classList.toggle('is-active', _lbActiveTab === 'chaos');
+      bChaos.setAttribute('aria-selected', _lbActiveTab === 'chaos' ? 'true' : 'false');
+    }
+    if (bClassic) {
+      bClassic.classList.toggle('is-active', _lbActiveTab === 'classic');
+      bClassic.setAttribute('aria-selected', _lbActiveTab === 'classic' ? 'true' : 'false');
+    }
+
+    const listEl = $('lb-list');
+    if (listEl) listEl.innerHTML = '<div class="lb-empty">正在加载榜单…</div>';
+
+    const localMode = _lbActiveTab === 'classic' ? 'classic' : 'wild';
+    const localScore = loadBestScore(localMode);
+    const localLayer = loadBest(localMode);
+    updateMyLbBar(null, localScore, localLayer);
+
+    fetch(`/api/leaderboard?mode=${_lbActiveTab}&playerId=${encodeURIComponent(state.token)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || !data.ok || !listEl) return;
+        const rows = Array.isArray(data.list) ? data.list : [];
+        if (rows.length === 0) {
+          listEl.innerHTML = '<div class="lb-empty">暂无上榜纪录，快去叠一局抢占榜首吧！</div>';
+        } else {
+          listEl.innerHTML = rows.map((item) => {
+            const isMe = item.playerId === state.token;
+            const rankCls = item.rank <= 3 ? ` r-${item.rank}` : '';
+            return `
+              <div class="lb-row${isMe ? ' is-me' : ''}">
+                <span class="lb-rank${rankCls}">${item.rank}</span>
+                <span class="lb-av">${escapeHtml(item.avatar || '🎲')}</span>
+                <div class="lb-name-wrap">
+                  <span class="lb-name">${escapeHtml(item.name)}${isMe ? '（我）' : ''}</span>
+                  <span class="lb-layer-sub">最高 ${item.bestLayer} 层</span>
+                </div>
+                <span class="lb-score">${formatScore(item.bestScore)}</span>
+              </div>
+            `;
+          }).join('');
+        }
+        updateMyLbBar(data.me, localScore, localLayer);
+        if ((localScore > 0 || localLayer > 0) && (!data.me || data.me.bestScore < localScore || data.me.bestLayer < localLayer)) {
+          submitLeaderboardRecord(localMode).then((sub) => {
+            if (sub && sub.ok && sub.me) updateMyLbBar(sub.me, localScore, localLayer);
+          });
+        }
+      })
+      .catch(() => {
+        if (listEl) listEl.innerHTML = '<div class="lb-empty">榜单加载失败，请稍后重试</div>';
+      });
+  }
+
+  function updateMyLbBar(meEntry, localScore, localLayer) {
+    const rankEl = $('lb-me-rank');
+    const avEl = $('lb-me-av');
+    const nameEl = $('lb-me-name');
+    const subEl = $('lb-me-sub');
+    const scoreEl = $('lb-me-score');
+    const bestS = Math.max(localScore || 0, (meEntry && meEntry.bestScore) || 0);
+    const bestL = Math.max(localLayer || 0, (meEntry && meEntry.bestLayer) || 0);
+    if (rankEl) rankEl.textContent = meEntry && meEntry.rank ? `第 ${meEntry.rank} 名` : '未上榜';
+    if (avEl) avEl.textContent = state.avatar || '😎';
+    if (nameEl) nameEl.textContent = state.name || '我';
+    if (subEl) subEl.textContent = `我的最高纪录 · ${bestL} 层`;
+    if (scoreEl) scoreEl.textContent = formatScore(bestS);
   }
 
   function syncModeBestRecords() {
@@ -483,6 +668,7 @@
       state.bestScore = state.score;
       state.brokenScoreRecord = true;
       saveBestScore(state.score);
+      submitLeaderboardRecord(state.gameMode);
       const bestEl = $('hud-best-score-num');
       if (bestEl) bestEl.textContent = formatScore(state.bestScore);
       if (state.sessionBestScoreBaseline > 0 && !state.recordCelebrated) {
@@ -721,7 +907,8 @@
       !$('gameover-modal').classList.contains('hidden') ||
       !$('poster-modal').classList.contains('hidden') ||
       !$('quick-chat-popover').classList.contains('hidden') ||
-      !$('devil-contract-modal').classList.contains('hidden');
+      !$('devil-contract-modal').classList.contains('hidden') ||
+      ($('leaderboard-modal') && !$('leaderboard-modal').classList.contains('hidden'));
   }
 
   function updateAltitudeStage(layers) {
@@ -1818,6 +2005,9 @@
       listEl.innerHTML = '';
     }
     $('gameover-modal').classList.remove('hidden');
+    if (layers > 0 || state.score > 0) {
+      submitLeaderboardRecord(state.gameMode);
+    }
     if (state.brokenRecord) {
       window.DiceAudio.victoryChord();
       state.stopConfetti = startGoldConfetti();
@@ -2327,6 +2517,7 @@
     if (state.socket && state.socket.connected) {
       state.socket.emit('update_profile', { name: state.name, avatar: state.avatar });
     }
+    syncLeaderboardProfile();
     renderAvatarPicker();
   }
 
@@ -2879,7 +3070,27 @@
     if (btnDevilAccept) btnDevilAccept.addEventListener('click', () => { window.DiceAudio.tick(); closeDevilContractModal(true); });
     if (btnDevilDecline) btnDevilDecline.addEventListener('click', () => { window.DiceAudio.tick(); closeDevilContractModal(false); });
 
-    // 联机房间抽屉
+    // 联机房间抽屉 & 全员排行榜弹窗
+    const lbOpenBtn = $('btn-leaderboard-open');
+    if (lbOpenBtn) {
+      lbOpenBtn.addEventListener('click', () => {
+        window.DiceAudio.tick();
+        openLeaderboardModal(state.gameMode);
+      });
+    }
+    const lbCloseBtn = $('btn-lb-close');
+    if (lbCloseBtn) lbCloseBtn.addEventListener('click', () => $('leaderboard-modal').classList.add('hidden'));
+    const lbModal = $('leaderboard-modal');
+    if (lbModal) {
+      lbModal.addEventListener('click', (e) => {
+        if (e.target.id === 'leaderboard-modal') lbModal.classList.add('hidden');
+      });
+    }
+    const lbTabChaos = $('btn-lb-chaos');
+    const lbTabClassic = $('btn-lb-classic');
+    if (lbTabChaos) lbTabChaos.addEventListener('click', () => { window.DiceAudio.tick(); renderLeaderboardTab('chaos'); });
+    if (lbTabClassic) lbTabClassic.addEventListener('click', () => { window.DiceAudio.tick(); renderLeaderboardTab('classic'); });
+
     $('btn-room-pill').addEventListener('click', () => {
       renderRoomSheet();
       $('room-sheet').classList.remove('hidden');
@@ -3302,6 +3513,7 @@
       scene3d.onCreak = (k) => window.DiceAudio.creak(k);
       bindInputs();
       prepareSoloAim();
+      syncLeaderboardOnBoot();
       setProgress(100);
 
       // 若 URL 带有 ?room=XXXX，自动连接 Socket.IO 并进房

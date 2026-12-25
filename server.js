@@ -136,6 +136,159 @@ app.get('/health', (_req, res) => {
   });
 });
 
+/* ====== 全员最高纪录存档与排行榜（JSON 持久化 + 防刷校验 + 双模式分榜） ====== */
+const DATA_DIR = path.join(__dirname, 'data');
+const LEADERBOARD_FILE = path.join(DATA_DIR, 'leaderboard.json');
+
+function loadLeaderboardStore() {
+  const empty = { chaos: {}, classic: {} };
+  try {
+    if (!fs.existsSync(LEADERBOARD_FILE)) return empty;
+    const raw = fs.readFileSync(LEADERBOARD_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return empty;
+    return {
+      chaos: parsed.chaos && typeof parsed.chaos === 'object' ? parsed.chaos : {},
+      classic: parsed.classic && typeof parsed.classic === 'object' ? parsed.classic : {}
+    };
+  } catch (_) {
+    return empty;
+  }
+}
+
+const leaderboardStore = loadLeaderboardStore();
+
+function saveLeaderboardStore() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = `${LEADERBOARD_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(leaderboardStore, null, 2), 'utf8');
+    fs.renameSync(tmp, LEADERBOARD_FILE);
+  } catch (_) {}
+}
+
+function normalizeLbMode(raw) {
+  const m = String(raw || '').toLowerCase().trim();
+  return m === 'classic' ? 'classic' : 'chaos';
+}
+
+function sanitizeLbStr(val, maxLen) {
+  return String(val == null ? '' : val).replace(/[\r\n\t<>]/g, ' ').trim().slice(0, maxLen);
+}
+
+function buildRankedList(mode) {
+  const bucket = leaderboardStore[mode] || {};
+  const arr = Object.values(bucket).filter((e) => e && (e.bestScore > 0 || e.bestLayer > 0));
+  arr.sort((a, b) => {
+    if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+    if (b.bestLayer !== a.bestLayer) return b.bestLayer - a.bestLayer;
+    return (a.achievedAt || 0) - (b.achievedAt || 0);
+  });
+  return arr.map((e, idx) => ({
+    rank: idx + 1,
+    playerId: e.playerId,
+    name: e.name,
+    avatar: e.avatar || '🎲',
+    bestScore: e.bestScore,
+    bestLayer: e.bestLayer,
+    achievedAt: e.achievedAt || 0
+  }));
+}
+
+app.get('/api/leaderboard', (req, res) => {
+  const mode = normalizeLbMode(req.query.mode);
+  const playerId = sanitizeLbStr(req.query.playerId, 64);
+  const ranked = buildRankedList(mode);
+  const me = playerId ? (ranked.find((r) => r.playerId === playerId) || null) : null;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    mode,
+    total: ranked.length,
+    list: ranked.slice(0, 50),
+    me
+  });
+});
+
+app.post('/api/leaderboard/submit', (req, res) => {
+  const body = req.body || {};
+  const mode = normalizeLbMode(body.mode);
+  const playerId = sanitizeLbStr(body.playerId, 64);
+  const name = sanitizeLbStr(body.name, 16);
+  const avatar = sanitizeLbStr(body.avatar, 8) || '🎲';
+  const bestScore = Math.floor(Number(body.bestScore) || 0);
+  const bestLayer = Math.floor(Number(body.bestLayer) || 0);
+  const achievedAt = Number(body.achievedAt) > 0 ? Math.floor(Number(body.achievedAt)) : Date.now();
+
+  if (!playerId || playerId.length < 4) {
+    return res.status(400).json({ ok: false, error: 'invalid_player_id' });
+  }
+  if (!name) {
+    return res.status(400).json({ ok: false, error: 'empty_name' });
+  }
+  // 基础防刷校验：过滤负值、超大异常值、0 层却高分或单层得分明显异常
+  if (bestScore < 0 || bestLayer < 0 || bestLayer > 500 || bestScore > 300000) {
+    return res.status(400).json({ ok: false, error: 'out_of_range' });
+  }
+  if (bestScore > 0 && bestLayer <= 0) {
+    return res.status(400).json({ ok: false, error: 'invalid_layer_score_pair' });
+  }
+  if (bestLayer > 0 && bestScore > Math.max(2500, bestLayer * 1800)) {
+    return res.status(400).json({ ok: false, error: 'suspicious_score' });
+  }
+
+  const bucket = leaderboardStore[mode];
+  const prev = bucket[playerId];
+  let changed = false;
+  if (!prev) {
+    if (bestScore > 0 || bestLayer > 0) {
+      bucket[playerId] = { playerId, name, avatar, bestScore, bestLayer, achievedAt };
+      changed = true;
+    }
+  } else {
+    const nextScore = Math.max(prev.bestScore || 0, bestScore);
+    const nextLayer = Math.max(prev.bestLayer || 0, bestLayer);
+    const improved = nextScore > (prev.bestScore || 0) || nextLayer > (prev.bestLayer || 0);
+    if (improved || prev.name !== name || prev.avatar !== avatar) {
+      bucket[playerId] = {
+        playerId,
+        name,
+        avatar,
+        bestScore: nextScore,
+        bestLayer: nextLayer,
+        achievedAt: improved ? achievedAt : (prev.achievedAt || achievedAt)
+      };
+      changed = true;
+    }
+  }
+
+  if (changed) saveLeaderboardStore();
+  const ranked = buildRankedList(mode);
+  const me = ranked.find((r) => r.playerId === playerId) || null;
+  res.json({ ok: true, mode, total: ranked.length, me });
+});
+
+app.post('/api/leaderboard/profile', (req, res) => {
+  const body = req.body || {};
+  const playerId = sanitizeLbStr(body.playerId, 64);
+  const name = sanitizeLbStr(body.name, 16);
+  const avatar = sanitizeLbStr(body.avatar, 8) || '🎲';
+  if (!playerId || !name) {
+    return res.status(400).json({ ok: false, error: 'invalid_profile' });
+  }
+  let changed = false;
+  ['chaos', 'classic'].forEach((m) => {
+    const cur = leaderboardStore[m][playerId];
+    if (cur && (cur.name !== name || cur.avatar !== avatar)) {
+      cur.name = name;
+      cur.avatar = avatar;
+      changed = true;
+    }
+  });
+  if (changed) saveLeaderboardStore();
+  res.json({ ok: true });
+});
+
 /* ====== 房间与身份状态存储（复用【大话骰】协议） ====== */
 const rooms = new Map();        // code -> room
 const tokenToRoom = new Map();  // playerToken -> roomCode

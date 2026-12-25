@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="apple-touch-icon" href="assets/logo.png" />
   <title>来一局 · 3D 叠骰子</title>
-  <link rel="stylesheet" href="css/stack.css?v=202603" />
+  <link rel="stylesheet" href="css/stack.css?v=202605" />
 </head>
 <body>
   <div id="app-root">
@@ -40,6 +40,16 @@
 
       <div class="top-right-group">
         <div class="pearl-top-capsule" role="group" aria-label="顶部工具栏">
+          <button id="btn-leaderboard-open" class="pearl-cap-btn" type="button" title="全员排行榜" aria-label="全员排行榜">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+              <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+              <path d="M4 22h16"/>
+              <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+              <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+              <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+            </svg>
+          </button>
           <button id="btn-room-pill" class="pearl-cap-btn" type="button" title="多人联机房间" aria-label="多人联机房间">
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
@@ -260,6 +270,35 @@
       </aside>
     </div>
 
+    <!-- 珍珠白陶瓷轻奢风「全员排行榜」弹窗 -->
+    <div id="leaderboard-modal" class="sheet-backdrop lb-backdrop hidden" role="dialog" aria-label="全员排行榜">
+      <div class="lb-card">
+        <div class="sheet-head lb-head">
+          <span class="sheet-title">🏆 全员排行榜</span>
+          <button id="btn-lb-close" class="sheet-close" type="button" aria-label="关闭排行榜">✕</button>
+        </div>
+
+        <div class="lb-tabs" role="tablist" aria-label="榜单模式">
+          <button id="btn-lb-chaos" class="lb-tab-btn is-active" type="button" role="tab" aria-selected="true">百变危楼</button>
+          <button id="btn-lb-classic" class="lb-tab-btn" type="button" role="tab" aria-selected="false">经典模式</button>
+        </div>
+
+        <div id="lb-list" class="lb-list">
+          <div class="lb-empty">正在加载榜单…</div>
+        </div>
+
+        <div id="lb-me-bar" class="lb-me-bar">
+          <span class="lb-me-rank" id="lb-me-rank">未上榜</span>
+          <span class="lb-me-av" id="lb-me-av">😎</span>
+          <div class="lb-me-info">
+            <span class="lb-me-name" id="lb-me-name">我</span>
+            <span class="lb-me-sub" id="lb-me-sub">我的最高纪录 · 0 层</span>
+          </div>
+          <span class="lb-me-score" id="lb-me-score">0</span>
+        </div>
+      </div>
+    </div>
+
     <!-- 每 10 层「恶魔契约」高空对赌弹窗 -->
     <div id="devil-contract-modal" class="devil-backdrop hidden" role="dialog" aria-label="恶魔契约">
       <div class="devil-card">
@@ -364,7 +403,7 @@
   <script src="js/dice-audio.js?v=202604"></script>
   <script src="js/dice-physics.js?v=202603"></script>
   <script src="js/stack-scene.js?v=202603"></script>
-  <script src="js/stack-app.js?v=202604"></script>
+  <script src="js/stack-app.js?v=202605"></script>
   <script src="libs/qrcode.min.js" defer></script>
   <script src="js/dice-poster.js?v=202603" defer></script>
   <script src="js/dice-voice.js?v=202603" defer></script>

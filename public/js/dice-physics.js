@@ -148,13 +148,13 @@
       this.world = new RAPIER.World({ x: 0.0, y: GRAVITY_Y, z: 0.0 });
       this.eventQueue = new RAPIER.EventQueue(true);
 
-      // 固定时间步长 1/120s & 求解器迭代 16 次（防高塔底层穿模或高频炸飞）
+      // 固定时间步长 1/120s & 高精度求解器迭代（24次 + 6次内部PGS），消除 8 层以上底层微抖或穿模炸开
       this.world.timestep = this.fixedDt;
       if ('numSolverIterations' in this.world) {
-        this.world.numSolverIterations = 16;
+        this.world.numSolverIterations = 24;
       }
       if ('numInternalPgsIterations' in this.world) {
-        this.world.numInternalPgsIterations = 4;
+        this.world.numInternalPgsIterations = 6;
       }
 
       // 构建桌面静态刚体（顶面精确位于 y = 0.0）

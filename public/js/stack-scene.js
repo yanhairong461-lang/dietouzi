@@ -1109,7 +1109,7 @@
       this.remoteHoverQuat.copy(this.hoverCurQuat);
       this.hoverVisible = true;
       this.aimGroup.visible = true;
-      this.targetCamLookY = Math.max(0.85, this.hoverTargetSurfaceY * 0.78 + 0.65);
+      this.setTowerFocusHeight(this.hoverTargetSurfaceY);
 
       return { face, yaw, config: cfg };
     }
@@ -1345,12 +1345,24 @@
     }
 
     zoomByDelta(delta) {
-      const maxDist = this.isOverviewMode ? 24.0 : 12.8;
+      const maxDist = this.isOverviewMode ? 42.0 : 14.5;
       this.targetOrbitDist = clamp(this.targetOrbitDist + delta * 0.0045, 4.4, maxDist);
     }
 
     rotateCameraBy90() {
       this.targetOrbitYaw += Math.PI / 2;
+    }
+
+    _computeNormalFraming(towerTopY) {
+      const topY = Math.max(0, Number(towerTopY) || 0);
+      const isPortrait = this.camera && this.camera.aspect < 0.85;
+      // 1:1 严格跟随塔顶高度，确保任意层数下上方待落骰与最上 3~4 层始终完整居中入画
+      const normalLookY = Math.max(0.85, topY - 0.82);
+      const baseDist = isPortrait ? 7.2 : 6.2;
+      const tallDist = isPortrait ? 9.6 : 8.4;
+      const t = clamp(topY / 3.5, 0, 1);
+      const normalDist = baseDist + (tallDist - baseDist) * t;
+      return { normalLookY, normalDist };
     }
 
     setOverviewMode(enabled, towerTopY = 0) {
@@ -1366,40 +1378,40 @@
           };
         }
         this.isOverviewMode = true;
+        const isPortrait = this.camera && this.camera.aspect < 0.85;
         this.targetCamLookY = Math.max(0.55, effH * 0.5);
-        this.targetOrbitDist = clamp(Math.max(8.8, effH * 2.15 + 4.8), 8.8, 22.0);
-        this.targetOrbitPitch = clamp(this.targetOrbitPitch, 0.22, 0.48);
+        // 动态拉远距离：保证从底座到塔顶完整入画（含高塔）
+        const distMul = isPortrait ? 2.45 : 2.15;
+        this.targetOrbitDist = clamp(Math.max(8.8, effH * distMul + 4.8), 8.8, 40.0);
+        this.targetOrbitPitch = clamp(this.targetOrbitPitch, 0.20, 0.46);
       } else {
         this.isOverviewMode = false;
+        const { normalLookY, normalDist } = this._computeNormalFraming(towerTopY);
         if (this._savedGameCamera) {
           this.targetOrbitYaw = this._savedGameCamera.targetOrbitYaw;
           this.targetOrbitPitch = this._savedGameCamera.targetOrbitPitch;
-          this.targetOrbitDist = this._savedGameCamera.targetOrbitDist;
-          this.targetCamLookY = this._savedGameCamera.targetCamLookY;
           this._savedGameCamera = null;
         }
+        this.targetCamLookY = normalLookY;
+        this.targetOrbitDist = normalDist;
       }
     }
 
     setTowerFocusHeight(towerTopY) {
-      const normalLookY = Math.max(0.85, towerTopY * 0.78 + 0.65);
-      const normalDist = clamp(6.0 + Math.max(0, towerTopY - 2.6) * 0.34, 6.0, 11.4);
+      const { normalLookY, normalDist } = this._computeNormalFraming(towerTopY);
       if (this.isOverviewMode) {
         const effH = Math.max(DIE_SIZE, towerTopY || 0);
+        const isPortrait = this.camera && this.camera.aspect < 0.85;
         this.targetCamLookY = Math.max(0.55, effH * 0.5);
+        this.targetOrbitDist = clamp(Math.max(8.8, effH * (isPortrait ? 2.45 : 2.15) + 4.8), 8.8, 40.0);
         if (this._savedGameCamera) {
           this._savedGameCamera.targetCamLookY = normalLookY;
-          if (this._savedGameCamera.targetOrbitDist < normalDist) {
-            this._savedGameCamera.targetOrbitDist = normalDist;
-          }
+          this._savedGameCamera.targetOrbitDist = normalDist;
         }
         return;
       }
       this.targetCamLookY = normalLookY;
-      // 塔身增高时相机微幅拉远，确保塔顶和底部均有呼吸空间
-      if (this.targetOrbitDist < normalDist) {
-        this.targetOrbitDist = normalDist;
-      }
+      this.targetOrbitDist = Math.max(normalDist, Math.min(this.targetOrbitDist, normalDist + 2.4));
     }
 
     syncPhysicsMeshes() {

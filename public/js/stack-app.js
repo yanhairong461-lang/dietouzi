@@ -4,8 +4,8 @@
   const BREATH_REQUIRED_SEC = 1.5;
   const TILT_LIMIT_DEG = 45;
   const TILT_HOLD_FAIL_SEC = 0.5;
-  const SETTLE_LIN_VEL = 0.048;
-  const SETTLE_ANG_VEL = 0.078;
+  const SETTLE_LIN_VEL = 0.055;
+  const SETTLE_ANG_VEL = 0.09;
   const TURN_TIME_MS = 15000;
   const BEST_KEY = 'lyj_stack_best_layers';
   const AVATARS = ['😎', '🦊', '🐱', '🐼', '🦁', '🐸', '🦄', '🦉'];
@@ -986,7 +986,7 @@
 
           if (state.breathElapsed >= BREATH_REQUIRED_SEC) {
             handleRoundPassed();
-          } else if (state.breathTotalElapsed > 8.0) {
+          } else if (state.breathTotalElapsed > 4.5) {
             if (stats.maxTiltDeg >= 25) triggerCollapse('持续摇晃失稳');
             else handleRoundPassed();
           }

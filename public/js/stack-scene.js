@@ -2877,6 +2877,11 @@
       node.sq = { t: 0, amp: Math.max(0.12, Math.min(0.32, 0.14 * strength + 0.06)) };
     }
 
+    triggerCameraShake(amp = 0.14) {
+      if (!this._fxInit) this._initFx();
+      this.shakeAmp = Math.max(this.shakeAmp || 0, Math.min(0.24, Math.max(0.02, amp)));
+    }
+
     _updateFx(dt) {
       if (!this._fxInit) this._initFx();
       const THREE = window.THREE;

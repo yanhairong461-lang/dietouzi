@@ -648,6 +648,83 @@
     }
 
     /**
+     * 「拍桌玄学救塔」核心物理：
+     * 计算塔身上半部分质心偏移方向，对中上部刚体施加短促的反向微调冲量 + 轻微向上颠簸力 + 随机微扰
+     * 严控最大冲量上限，绝不震飞出屏；微歪大概率震回平衡，快散架时兼具极限反杀与节目效果
+     */
+    applyMysticTableSlap() {
+      if (this.diceEntries.length < 3) return { ok: false, leanDist: 0 };
+      this.wakeUpTower();
+
+      const sorted = this.diceEntries
+        .slice()
+        .sort((a, b) => a.body.translation().y - b.body.translation().y);
+      const basePos = sorted[0].body.translation();
+      const upperStart = Math.max(1, Math.floor(sorted.length * 0.45));
+      let sumX = 0;
+      let sumZ = 0;
+      let upperCount = 0;
+      for (let i = upperStart; i < sorted.length; i++) {
+        const p = sorted[i].body.translation();
+        sumX += p.x;
+        sumZ += p.z;
+        upperCount++;
+      }
+      const upperX = upperCount > 0 ? sumX / upperCount : basePos.x;
+      const upperZ = upperCount > 0 ? sumZ / upperCount : basePos.z;
+      const dx = upperX - basePos.x;
+      const dz = upperZ - basePos.z;
+      const leanDist = Math.hypot(dx, dz);
+
+      let corrX = 0;
+      let corrZ = 0;
+      if (leanDist > 0.025) {
+        corrX = -dx / leanDist;
+        corrZ = -dz / leanDist;
+      } else {
+        const randAng = Math.random() * Math.PI * 2;
+        corrX = Math.cos(randAng);
+        corrZ = Math.sin(randAng);
+      }
+
+      const affectStart = Math.max(1, Math.floor(sorted.length * 0.28));
+      const span = Math.max(1, sorted.length - 1 - affectStart);
+      for (let i = affectStart; i < sorted.length; i++) {
+        const e = sorted[i];
+        const b = e.body;
+        const m = Math.min(1.8, Math.max(0.35, b.mass()));
+        const hFrac = 0.38 + 0.62 * ((i - affectStart) / span);
+
+        // 反向微调冲量 + 轻微随机微扰（保留玄学节目效果），严格封顶防震飞
+        const corrStrength = Math.min(0.46, Math.max(0.12, leanDist * 1.25)) * hFrac;
+        const jitterX = (Math.random() - 0.5) * 0.16 * hFrac;
+        const jitterZ = (Math.random() - 0.5) * 0.16 * hFrac;
+        let ix = corrX * corrStrength + jitterX;
+        let iz = corrZ * corrStrength + jitterZ;
+        const horizLen = Math.hypot(ix, iz);
+        const maxHoriz = 0.56;
+        if (horizLen > maxHoriz) {
+          ix = (ix / horizLen) * maxHoriz;
+          iz = (iz / horizLen) * maxHoriz;
+        }
+        const iy = Math.min(0.36, (0.20 + Math.random() * 0.11) * hFrac);
+
+        // 先轻微收敛已有角速度，再施加短促颠簸冲量
+        const av = b.angvel();
+        b.setAngvel({ x: av.x * 0.62, y: av.y * 0.65, z: av.z * 0.62 }, true);
+        b.applyImpulse({ x: ix * m, y: iy * m, z: iz * m }, true);
+        // 轻微反倾角矫正扭矩（右手定则：+Z 偏移绕 X 轴负转回正，+X 偏移绕 Z 轴正转回正）
+        b.applyTorqueImpulse({
+          x: -corrZ * 0.055 * hFrac * m + (Math.random() - 0.5) * 0.028 * m,
+          y: (Math.random() - 0.5) * 0.02 * m,
+          z: corrX * 0.055 * hFrac * m + (Math.random() - 0.5) * 0.028 * m
+        }, true);
+      }
+
+      return { ok: true, leanDist };
+    }
+
+    /**
      * 预留外力接口 2：施加持续阵风
      */
     applyWind(direction = { x: 1, y: 0, z: 0 }, strength = 1.0, durationMs = 1200) {

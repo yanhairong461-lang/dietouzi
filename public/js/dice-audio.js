@@ -1250,6 +1250,32 @@
       });
     }
 
+    // 拍桌玄学救塔：沉闷清脆的「拍桌低音闷响」
+    tableSlapSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // 低频桌面共鸣闷响（138Hz -> 40Hz）
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(138, now);
+      osc.frequency.exponentialRampToValueAtTime(40, now + 0.17);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.46 * this.voiceDuck, now + 0.007);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.20);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+
+      // 掌心拍击清脆中频瞬态 + 低频厚重尾音
+      this._noiseBurst(ctx, now, 0.062, 'bandpass', 660, 1.35, 0.34 * this.voiceDuck);
+      this._noiseBurst(ctx, now + 0.004, 0.14, 'lowpass', 210, 0.85, 0.28 * this.voiceDuck);
+    }
+
     victoryChord() {
       if (this.muted) return;
       const ctx = this.ensureReadyCtx();

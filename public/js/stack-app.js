@@ -287,7 +287,13 @@
     lastAltStage: 0,
     pendingWildWind: null,
     pendingForceHeavyIron: false,
-    windDelayTimer: null
+    windDelayTimer: null,
+    tableSlapLeft: 1,
+    slapSurviveTimer: null,
+    motionBound: false,
+    motionPermRequested: false,
+    lastShakeTs: 0,
+    prevAccG: null
   };
 
   let scene3d = null;
@@ -843,6 +849,127 @@
     }
   }
 
+  /* ====== 「拍桌玄学救塔（摇一摇）」每局 1 次 · 第 3 层解锁 ====== */
+  function clearSlapSurviveTimer() {
+    if (state.slapSurviveTimer) {
+      clearTimeout(state.slapSurviveTimer);
+      state.slapSurviveTimer = null;
+    }
+  }
+
+  function updateTableSlapUI() {
+    const btn = $('btn-table-slap');
+    const badge = $('slap-badge');
+    if (!btn) return;
+    const hide = state.phase === 'WAITING_ROOM' || state.phase === 'GAMEOVER';
+    btn.classList.toggle('hidden', hide);
+    const used = state.tableSlapLeft <= 0;
+    const unlocked = state.stackedValues.length >= 3 && state.isAuthority && !state.isOverview;
+    btn.classList.toggle('is-used', used);
+    btn.classList.toggle('is-locked', !used && !unlocked);
+    if (badge) badge.textContent = String(Math.max(0, state.tableSlapLeft));
+  }
+
+  function triggerMysticTableSlap(source = 'button') {
+    if (state.devilModalOpen || state.isOverview) return;
+    if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER' || state.phase === 'WAITING_ROOM') return;
+    if (!state.isAuthority) {
+      if (source === 'button') showToast('仅当前回合玩家可拍桌救塔');
+      return;
+    }
+    if (state.tableSlapLeft <= 0) {
+      if (source === 'button') showToast('本局「玄学拍桌」次数已用完');
+      return;
+    }
+    if (state.stackedValues.length < 3 || !physics || physics.diceEntries.length < 3) {
+      if (source === 'button') showToast('叠满 3 层后解锁「玄学拍桌」');
+      return;
+    }
+
+    state.tableSlapLeft = 0;
+    updateTableSlapUI();
+
+    physics.applyMysticTableSlap();
+    if (scene3d) scene3d.triggerCameraShake(0.14);
+    window.DiceAudio.tableSlapSound();
+    if (navigator.vibrate) {
+      try { navigator.vibrate(60); } catch (_) {}
+    }
+    showToast('🖐️ 玄学拍桌！');
+
+    clearSlapSurviveTimer();
+    const layersAtSlap = state.stackedValues.length;
+    state.slapSurviveTimer = setTimeout(() => {
+      state.slapSurviveTimer = null;
+      if (
+        state.phase !== 'COLLAPSING' &&
+        state.phase !== 'GAMEOVER' &&
+        state.phase !== 'WAITING_ROOM' &&
+        state.stackedValues.length >= layersAtSlap
+      ) {
+        showToast('✨ 拍稳了！神之一手！');
+        spawnPraiseFloat('神之一手!', 'milestone');
+        window.DiceAudio.revealChime();
+      }
+    }, 2000);
+  }
+
+  function bindDeviceMotion() {
+    if (state.motionBound || typeof window.DeviceMotionEvent === 'undefined') return;
+    state.motionBound = true;
+    window.addEventListener('devicemotion', (e) => {
+      if (state.tableSlapLeft <= 0 || state.stackedValues.length < 3) return;
+      if (!state.isAuthority || state.isOverview || state.devilModalOpen) return;
+      if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER' || state.phase === 'WAITING_ROOM') return;
+
+      const now = performance.now();
+      if (now - state.lastShakeTs < 1200) return;
+
+      let mag = 0;
+      const acc = e.acceleration;
+      if (acc && (acc.x != null || acc.y != null || acc.z != null)) {
+        mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
+        if (mag > 21.5) {
+          state.lastShakeTs = now;
+          triggerMysticTableSlap('shake');
+        }
+        return;
+      }
+
+      const accG = e.accelerationIncludingGravity;
+      if (accG && (accG.x != null || accG.y != null || accG.z != null)) {
+        const cur = { x: accG.x || 0, y: accG.y || 0, z: accG.z || 0 };
+        if (state.prevAccG) {
+          const d = Math.hypot(cur.x - state.prevAccG.x, cur.y - state.prevAccG.y, cur.z - state.prevAccG.z);
+          if (d > 22.5) {
+            state.lastShakeTs = now;
+            state.prevAccG = cur;
+            triggerMysticTableSlap('shake');
+            return;
+          }
+        }
+        state.prevAccG = cur;
+      }
+    }, { passive: true });
+  }
+
+  function requestMotionPermissionSilently() {
+    if (state.motionPermRequested) return;
+    state.motionPermRequested = true;
+    if (typeof window.DeviceMotionEvent === 'undefined') return;
+    if (typeof window.DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        window.DeviceMotionEvent.requestPermission()
+          .then((res) => {
+            if (res === 'granted') bindDeviceMotion();
+          })
+          .catch(() => {});
+      } catch (_) {}
+    } else {
+      bindDeviceMotion();
+    }
+  }
+
   function clearUfoEvent() {
     state.ufoEvent = null;
     const arrow = $('ufo-warn-arrow');
@@ -1265,6 +1392,7 @@
 
     updateScoreComboUI();
     updateDevilPillUI();
+    updateTableSlapUI();
 
     if (scene3d) {
       $('diag-tremor').textContent = scene3d.getCurrentTremorAmplitude().toFixed(3);
@@ -1388,6 +1516,8 @@
       if (scEl) scEl.textContent = '0';
       state.recordCelebrated = false;
       state.lastBestLineVal = -1;
+      state.tableSlapLeft = 1;
+      clearSlapSurviveTimer();
     } else {
       updateAltitudeStage(state.stackedValues.length);
     }
@@ -1551,6 +1681,7 @@
     cancelBulletTime();
     clearUfoEvent();
     clearLightningEvent();
+    clearSlapSurviveTimer();
     state.devilModalOpen = false;
     state.devilContract = null;
     state.pendingSuperBounceBonus = false;
@@ -1683,7 +1814,9 @@
     if (scene3d) scene3d.setAltitudeLayers(0);
     clearUfoEvent();
     clearLightningEvent();
+    clearSlapSurviveTimer();
     cancelBulletTime();
+    state.tableSlapLeft = 1;
     const dModalReset = $('devil-contract-modal');
     if (dModalReset) dModalReset.classList.add('hidden');
     if (scene3d) scene3d.setZeroGVisual(false);
@@ -2602,6 +2735,21 @@
       });
     }
     $('btn-reset').addEventListener('click', resetSoloGame);
+    const slapBtn = $('btn-table-slap');
+    if (slapBtn) {
+      slapBtn.addEventListener('click', () => triggerMysticTableSlap('button'));
+    }
+    // 首次点击/触摸时静默请求 iOS Safari / 微信 devicemotion 权限（不影响按钮备用触发）
+    const gesturePerm = () => {
+      requestMotionPermissionSilently();
+      window.removeEventListener('touchstart', gesturePerm);
+      window.removeEventListener('click', gesturePerm);
+    };
+    window.addEventListener('touchstart', gesturePerm, { passive: true });
+    window.addEventListener('click', gesturePerm, { passive: true });
+    if (typeof window.DeviceMotionEvent !== 'undefined' && typeof window.DeviceMotionEvent.requestPermission !== 'function') {
+      bindDeviceMotion();
+    }
     $('btn-gameover-retry').addEventListener('click', () => {
       if (state.mode === 'online' && state.socket) {
         state.socket.emit('rematch');
@@ -3013,6 +3161,7 @@
         config: window.DiceConfigRegistry,
         getTopFaceValue: window.getTopFaceValue,
         triggerTableShake: (i, d) => physics.triggerTableShake(i, d),
+        triggerMysticTableSlap: () => triggerMysticTableSlap('api'),
         applyWind: (dir, s, d) => physics.applyWind(dir, s, d),
         triggerZeroGravity: () => physics.triggerZeroGravity(),
         setAltitudePreview: (lv) => updateAltitudeStage(lv),

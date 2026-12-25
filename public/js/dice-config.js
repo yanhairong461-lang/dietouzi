@@ -61,8 +61,8 @@
       mass: 0.85,
       friction: 0.06,
       frictionCombineRule: 'min',
-      restitution: 0.06,
-      restitutionCombineRule: 'average',
+      restitution: 0.0,
+      restitutionCombineRule: 'min',
       linearDamping: 0.02,
       angularDamping: 0.05,
       bevelRadius: 0.175,
@@ -99,9 +99,9 @@
       shortName: '重铁骰',
       icon: '⚙️',
       badge: '重',
-      desc: '暗黑金属 · 3倍重量压斜塔身',
-      mass: 3.0,
-      friction: 0.48,
+      desc: '暗黑金属 · 超重压重心（正常摩擦）',
+      mass: 2.7,
+      friction: 0.45,
       frictionCombineRule: 'average',
       restitution: 0.04,
       restitutionCombineRule: 'min',
@@ -145,7 +145,7 @@
       mass: 0.88,
       friction: 0.42,
       frictionCombineRule: 'average',
-      restitution: 0.72,
+      restitution: 0.30,
       restitutionCombineRule: 'max',
       linearDamping: 0.03,
       angularDamping: 0.08,
@@ -215,6 +215,182 @@
         transparent: false,
         onePipColor: 0xc81d15,
         pipColor: 0x3b2408
+      }
+    },
+
+    // 海绵骰：暖黄哑光，1/3 重量，高防滑 + 吸震阻尼（吸收塔身晃动）
+    sponge: {
+      id: 'sponge',
+      name: '海绵骰',
+      shortName: '海绵骰',
+      icon: '🧽',
+      badge: '吸',
+      desc: '超轻吸震 · 稳住危楼',
+      mass: 0.33,
+      friction: 0.95,
+      frictionCombineRule: 'max',
+      restitution: 0.0,
+      restitutionCombineRule: 'min',
+      linearDamping: 0.55,
+      angularDamping: 0.05,
+      angDampOverride: 1.1,
+      bevelRadius: 0.175,
+      comOffsetRange: [0.008, 0.014],
+      releaseTiltDegRange: [0.4, 0.8],
+      releaseAngVelRange: 0.03,
+      audioPitch: 0.62,
+      audioGain: 0.5,
+      audioTimbre: 'normal',
+      appearance: {
+        bodyColor: 0xf2c94c,
+        faceTint: '#fff0b8',
+        roughness: 0.94,
+        metalness: 0.0,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.8,
+        ior: 1.3,
+        sheenColor: 0xffe08a,
+        sheenStrength: 0.35,
+        emissive: 0x000000,
+        emissiveIntensity: 0.0,
+        envMapIntensity: 0.32,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xb4281c,
+        pipColor: 0x5a3a10
+      }
+    },
+
+    // 磁吸骰：红蓝双色金属，近距离微弱磁力（异极吸、同极斥）
+    magnet: {
+      id: 'magnet',
+      name: '磁吸骰',
+      shortName: '磁吸骰',
+      icon: '🧲',
+      badge: '磁',
+      desc: '近距微磁 · 异吸同斥',
+      magnetic: true,
+      mass: 1.2,
+      friction: 0.45,
+      frictionCombineRule: 'average',
+      restitution: 0.05,
+      restitutionCombineRule: 'average',
+      linearDamping: 0.05,
+      angularDamping: 0.05,
+      bevelRadius: 0.16,
+      comOffsetRange: [0.01, 0.02],
+      releaseTiltDegRange: [0.5, 1.0],
+      releaseAngVelRange: 0.05,
+      audioPitch: 1.35,
+      audioGain: 0.8,
+      audioTimbre: 'heavy_iron',
+      appearance: {
+        bodyColor: 0xd23a3a,
+        bodyColor2: 0x2f6fe0,
+        dualTone: true,
+        faceTint: '#ffffff',
+        roughness: 0.28,
+        metalness: 0.85,
+        clearcoat: 0.6,
+        clearcoatRoughness: 0.12,
+        ior: 1.5,
+        sheenColor: 0xffffff,
+        sheenStrength: 0.08,
+        emissive: 0x1a0a2a,
+        emissiveIntensity: 0.1,
+        envMapIntensity: 1.5,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xf6f0e0,
+        pipColor: 0xf6f0e0
+      }
+    },
+
+    // 弹簧骰：银灰金属环纹，落地仅一次轻微垂直回弹
+    spring: {
+      id: 'spring',
+      name: '弹簧骰',
+      shortName: '弹簧骰',
+      icon: '🌀',
+      badge: '弹1',
+      desc: '落地轻弹一次',
+      springBounce: true,
+      mass: 1.0,
+      friction: 0.45,
+      frictionCombineRule: 'average',
+      restitution: 0.04,
+      restitutionCombineRule: 'average',
+      linearDamping: 0.04,
+      angularDamping: 0.05,
+      bevelRadius: 0.16,
+      comOffsetRange: [0.01, 0.02],
+      releaseTiltDegRange: [0.5, 1.0],
+      releaseAngVelRange: 0.05,
+      audioPitch: 1.7,
+      audioGain: 0.7,
+      audioTimbre: 'heavy_iron',
+      appearance: {
+        bodyColor: 0xb9c0ca,
+        faceTint: '#f2f4f8',
+        rings: true,
+        ringColor: 0xd9b45a,
+        roughness: 0.26,
+        metalness: 0.92,
+        clearcoat: 0.4,
+        clearcoatRoughness: 0.14,
+        ior: 1.5,
+        sheenColor: 0xdfe5ee,
+        sheenStrength: 0.08,
+        emissive: 0x0a0e14,
+        emissiveIntensity: 0.06,
+        envMapIntensity: 1.6,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xc81d15,
+        pipColor: 0x1a2130
+      }
+    },
+
+    // 变色预警骰：物理与普通骰一致，按塔身倾斜/承重风险实时变色（绿→黄→红）
+    chameleon: {
+      id: 'chameleon',
+      name: '变色预警骰',
+      shortName: '变色预警骰',
+      icon: '🚦',
+      badge: '警',
+      desc: '实时测倾角',
+      mass: 1.0,
+      friction: 0.45,
+      frictionCombineRule: 'average',
+      restitution: 0.08,
+      restitutionCombineRule: 'average',
+      linearDamping: 0.04,
+      angularDamping: 0.09,
+      bevelRadius: 0.165,
+      comOffsetRange: [0.01, 0.02],
+      releaseTiltDegRange: [0.5, 1.0],
+      releaseAngVelRange: 0.06,
+      audioPitch: 1.0,
+      audioGain: 1.0,
+      audioTimbre: 'normal',
+      appearance: {
+        bodyColor: 0x4ee08a,
+        faceTint: '#ffffff',
+        dynamicGlow: true,
+        roughness: 0.14,
+        metalness: 0.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        ior: 1.5,
+        sheenColor: 0xffffff,
+        sheenStrength: 0.2,
+        emissive: 0x1fbf63,
+        emissiveIntensity: 0.55,
+        envMapIntensity: 1.1,
+        opacity: 1.0,
+        transparent: false,
+        onePipColor: 0xc81d15,
+        pipColor: 0x0b1a3d
       }
     },
 
@@ -303,14 +479,11 @@
     }
   };
 
-  // 【百变危楼】权重：普通骰 70%，四种特殊材质各 7.5%
-  const WILD_WEIGHTS = [
-    { id: 'normal', weight: 0.70 },
-    { id: 'ice', weight: 0.075 },
-    { id: 'heavy_iron', weight: 0.075 },
-    { id: 'jelly', weight: 0.075 },
-    { id: 'glue', weight: 0.075 }
-  ];
+  // 【百变危楼】权重：普通骰 50%，8 种特殊材质均分 50%（各 6.25%）
+  const WILD_SPECIAL_IDS = ['ice', 'heavy_iron', 'jelly', 'glue', 'sponge', 'magnet', 'spring', 'chameleon'];
+  const WILD_WEIGHTS = [{ id: 'normal', weight: 0.50 }].concat(
+    WILD_SPECIAL_IDS.map((id) => ({ id, weight: 0.50 / WILD_SPECIAL_IDS.length }))
+  );
 
   function pickWildDiceType() {
     const r = Math.random();
@@ -370,6 +543,7 @@
     DIE_HALF,
     presets: DICE_PRESETS,
     wildWeights: WILD_WEIGHTS,
+    wildSpecialIds: WILD_SPECIAL_IDS,
     pickWildDiceType,
     getDiceConfig,
     registerDiceConfig,

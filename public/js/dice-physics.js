@@ -116,6 +116,7 @@
 
   // 角阻尼上限压低（<=0.05），确保重心越界时能真实倾倒；所有骰子永远是 Dynamic 刚体、永不休眠、无任何粘合约束
   function lowAngDamp(cfg) {
+    if (cfg && cfg.angDampOverride != null) return cfg.angDampOverride;
     const v = cfg && cfg.angularDamping != null ? cfg.angularDamping : 0.05;
     return Math.max(0.02, Math.min(0.05, v));
   }
@@ -284,6 +285,9 @@
         initialUpLocal,
         hasCollided: false,
         touchedTable: false,
+        springUsed: !cfg.springBounce,
+        springT: 0,
+        springBouncing: false,
         tiltOver45Timer: 0,
         lastTopValue: getTopFaceValue(body)
       };
@@ -420,6 +424,9 @@
           initialUpLocal,
           hasCollided: true,
           touchedTable: i === 0,
+          springUsed: true,
+          springT: 0,
+          springBouncing: false,
           tiltOver45Timer: 0,
           lastTopValue: item.faceValue || getTopFaceValue(body)
         };
@@ -476,16 +483,85 @@
             b.wakeUp();
             const y = Math.max(0.4, b.translation().y);
             const hMul = 0.85 + Math.min(2.2, y * 0.32);
-            const imp = str * hMul * subDt * 4.2;
+            const imp = str * hMul * subDt * 2.0;
             b.applyImpulse({ x: dir.x * imp, y: dir.y * imp, z: dir.z * imp }, true);
             // 侧风作用在骰子上半部产生的微倾覆力矩
-            const torqueScale = imp * DIE_HALF * 0.38;
+            const torqueScale = imp * DIE_HALF * 0.2;
             b.applyTorqueImpulse({
               x: -dir.z * torqueScale,
               y: 0,
               z: dir.x * torqueScale
             }, true);
           }
+        }
+      }
+    }
+
+    // 磁吸骰：仅在极近距离（<1.25）生效的微弱磁力；异极轻吸、同极轻斥
+    _applyMagnetForces(dt) {
+      const es = this.diceEntries;
+      const n = es.length;
+      if (n < 2) return;
+      let hasMag = false;
+      for (let i = 0; i < n; i++) {
+        if (es[i].config && es[i].config.magnetic) { hasMag = true; break; }
+      }
+      if (!hasMag) return;
+      const R = 1.25;
+      const TOUCH = DIE_SIZE;
+      const MAG = 0.55;
+      for (let i = 0; i < n; i++) {
+        const a = es[i];
+        for (let j = i + 1; j < n; j++) {
+          const b = es[j];
+          if (!(a.config && a.config.magnetic) && !(b.config && b.config.magnetic)) continue;
+          const pa = a.body.translation();
+          const pb = b.body.translation();
+          const dx = pb.x - pa.x;
+          const dy = pb.y - pa.y;
+          const dz = pb.z - pa.z;
+          const d = Math.hypot(dx, dy, dz);
+          if (d > R || d < 0.3) continue;
+          const k = Math.min(1, (R - d) / (R - TOUCH));
+          const sign = ((a.id % 2 === 0) ? 1 : -1) * ((b.id % 2 === 0) ? 1 : -1) > 0 ? -1 : 1; // 同极斥、异极吸
+          const f = MAG * k * sign * dt;
+          const ix = (dx / d) * f;
+          const iy = (dy / d) * f * 0.5;
+          const iz = (dz / d) * f;
+          a.body.applyImpulse({ x: ix, y: iy, z: iz }, true);
+          b.body.applyImpulse({ x: -ix, y: -iy, z: -iz }, true);
+        }
+      }
+    }
+
+    // 弹簧骰：首次真实撞击时仅触发一次轻微垂直回弹
+    _maybeSpring(entry, relSpeed) {
+      if (!entry || entry.springUsed || !entry.config || !entry.config.springBounce) return;
+      const impact = Math.max(relSpeed, entry.preSpeed || 0);
+      if (impact < 0.9) return;
+      relSpeed = impact;
+      entry.springUsed = true;
+      entry.springBouncing = true;
+      entry.springT = 0;
+      const lv = entry.body.linvel();
+      const vy = Math.min(1.6, relSpeed * 0.3);
+      entry.body.setLinearDamping(0.0);
+      entry.body.setLinvel({ x: lv.x * 0.5, y: Math.max(lv.y, vy), z: lv.z * 0.5 }, true);
+    }
+
+    // 回弹结束后立刻恢复正常阻尼，落稳
+    _updateSpring(dt) {
+      for (let i = 0; i < this.diceEntries.length; i++) {
+        const e = this.diceEntries[i];
+        if (!e.springUsed && e.config && e.config.springBounce) {
+          const lv = e.body.linvel();
+          e.preSpeed = Math.hypot(lv.x, lv.y, lv.z);
+        }
+        if (!e.springBouncing) continue;
+        e.springT += dt;
+        if (e.springT >= 0.4) {
+          e.springBouncing = false;
+          e.body.setLinearDamping(e.config.linearDamping != null ? e.config.linearDamping : 0.04);
         }
       }
     }
@@ -532,6 +608,8 @@
           this.wakeUpTower();
         }
         this._applyEnvironmentForces(this.fixedDt);
+        this._applyMagnetForces(this.fixedDt);
+        this._updateSpring(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -558,6 +636,7 @@
           const pos = entry.body.translation();
           const v = pointVelocity(entry.body, { x: pos.x, y: 0, z: pos.z });
           const relSpeed = Math.hypot(v.x, v.y, v.z);
+          this._maybeSpring(entry, relSpeed);
 
           if (entry.index > 0) {
             this.didNonBaseTouchTable = true;
@@ -588,6 +667,8 @@
           const v2 = pointVelocity(e2.body, mid);
           const relSpeed = Math.hypot(v1.x - v2.x, v1.y - v2.y, v1.z - v2.z);
 
+          this._maybeSpring(e1, relSpeed);
+          this._maybeSpring(e2, relSpeed);
           const lo = Math.min(e1.id, e2.id);
           const hi = Math.max(e1.id, e2.id);
           if (this.onCollision) {

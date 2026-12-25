@@ -246,16 +246,12 @@ function computeTowerTopCenter(snapshot) {
   return { x: 0, z: 0 };
 }
 
-// 【百变危楼】权重：普通骰 70%，冰块/重铁/果冻/胶水各 7.5%
+// 【百变危楼】权重：普通骰 50%，8 种特殊骰各 6.25%
+const WILD_SPECIAL_IDS = ['ice', 'heavy_iron', 'jelly', 'glue', 'sponge', 'magnet', 'spring', 'chameleon'];
 function pickWildDiceConfigId() {
-  const r = Math.random();
-  if (r < 0.70) return 'normal';
-  if (r < 0.775) return 'ice';
-  if (r < 0.85) return 'heavy_iron';
-  if (r < 0.925) return 'jelly';
-  return 'glue';
+  if (Math.random() < 0.5) return 'normal';
+  return WILD_SPECIAL_IDS[Math.floor(Math.random() * WILD_SPECIAL_IDS.length)];
 }
-
 function createHoverSpec(match, gameMode = 'classic') {
   const level = match.stackedValues.length + 1;
   const center = computeTowerTopCenter(match.towerSnapshot);
@@ -807,8 +803,8 @@ io.on('connection', (socket) => {
         const ang = Math.random() * Math.PI * 2;
         m.pendingWindEvent = {
           dir: { x: Number(Math.cos(ang).toFixed(3)), y: 0, z: Number(Math.sin(ang).toFixed(3)) },
-          strength: 0.72,
-          durationMs: 1100
+          strength: 0.2,
+          durationMs: 1500
         };
       } else if (faceVal === 6) {
         m.forceNextConfigId = 'heavy_iron';

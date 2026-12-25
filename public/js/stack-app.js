@@ -254,16 +254,24 @@
   const MATERIAL_BRIEF = {
     normal: '普通骰-标准手感',
     ice: '冰块骰-极易滑动',
-    heavy_iron: '重铁骰-超重压塌',
+    heavy_iron: '重铁骰-超重压重心',
     jelly: '果冻骰-高弹震动',
-    glue: '胶水骰-高摩救场'
+    glue: '胶水骰-高摩救场',
+    sponge: '海绵骰-超轻吸震救场',
+    magnet: '磁吸骰-近距微磁',
+    spring: '弹簧骰-落地轻弹一次',
+    chameleon: '变色预警骰-实时测倾角'
   };
   const CULPRIT_TEXT = {
     normal: '被普通骰压塌',
     ice: '被冰块骰滑塌',
     heavy_iron: '被重铁骰压塌',
     jelly: '被果冻骰弹塌',
-    glue: '被胶水骰拖塌'
+    glue: '被胶水骰拖塌',
+    sponge: '被海绵骰带歪',
+    magnet: '被磁吸骰吸塌',
+    spring: '被弹簧骰弹塌',
+    chameleon: '被变色预警骰压塌'
   };
 
   function updateMaterialPill(cfg) {
@@ -318,8 +326,8 @@
       state.windDelayTimer = null;
       if (state.phase !== 'AIMING' || !state.isAuthority || physics.diceEntries.length === 0) return;
       const dir = windEvent.dir || { x: 1, y: 0, z: 0 };
-      const str = windEvent.strength || 0.72;
-      const dur = windEvent.durationMs || 1100;
+      const str = windEvent.strength || 0.2;
+      const dur = windEvent.durationMs || 1500;
       physics.applyWind(dir, str, dur);
       window.DiceAudio.windSound();
       showToast('🌬️ 1点彩蛋！短暂侧风来袭');
@@ -876,8 +884,8 @@
         const ang = Math.random() * Math.PI * 2;
         state.pendingWildWind = {
           dir: { x: Math.cos(ang), y: 0, z: Math.sin(ang) },
-          strength: 0.72,
-          durationMs: 1100
+          strength: 0.2,
+          durationMs: 1500
         };
         showToast(`✓ 第 ${layers} 层稳住（1点）· 下回合将刮起侧风！`);
       } else if (faceVal === 6) {

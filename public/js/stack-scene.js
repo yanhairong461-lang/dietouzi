@@ -924,10 +924,10 @@
         return this._materialCache.get(id);
       }
       const ap = cfg.appearance || {};
-      const bodyMats = this.faceTextures.map(({ map, normalMap }) => {
+      const bodyMats = this.faceTextures.map(({ map, normalMap }, faceIdx) => {
         return new THREE.MeshPhysicalMaterial({
           map,
-          color: new THREE.Color(ap.bodyColor != null ? ap.bodyColor : 0xf8f6f2).convertSRGBToLinear(),
+          color: new THREE.Color(ap.dualTone && faceIdx % 2 === 1 && ap.bodyColor2 != null ? ap.bodyColor2 : (ap.bodyColor != null ? ap.bodyColor : 0xf8f6f2)).convertSRGBToLinear(),
           normalMap,
           normalScale: new THREE.Vector2(0.65, 0.65),
           roughness: ap.roughness != null ? ap.roughness : 0.11,
@@ -978,7 +978,29 @@
     createDieMesh(cfg) {
       const THREE = window.THREE;
       const mats = this.getMaterialSetForConfig(cfg || window.DiceConfigRegistry.getDiceConfig('normal'));
-      const mesh = new THREE.Mesh(this.dieGeom, mats.bodyMats);
+      const apx = (cfg && cfg.appearance) || {};
+      let bodyMats = mats.bodyMats;
+      if (apx.dynamicGlow) {
+        bodyMats = mats.bodyMats.map((m) => m.clone());
+      }
+      const mesh = new THREE.Mesh(this.dieGeom, bodyMats);
+      if (apx.dynamicGlow) {
+        mesh.userData.glowMats = bodyMats;
+        if (!this._glowMeshes) this._glowMeshes = [];
+        this._glowMeshes.push(mesh);
+      }
+      if (apx.rings) {
+        if (!this._ringGeo) this._ringGeo = new THREE.TorusGeometry(0.5, 0.02, 8, 28);
+        if (!this._ringMat) {
+          this._ringMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(apx.ringColor || 0xd9b45a).convertSRGBToLinear(), metalness: 1.0, roughness: 0.25 });
+        }
+        for (const ry of [-0.41, 0.41]) {
+          const ring = new THREE.Mesh(this._ringGeo, this._ringMat);
+          ring.rotation.x = Math.PI / 2;
+          ring.position.y = ry;
+          mesh.add(ring);
+        }
+      }
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
@@ -1570,6 +1592,44 @@
           bestTilt = tilt;
         }
       }
+      // 变色预警骰：按整座塔倾斜角 + 偏移风险实时变色（绿→黄→红）
+      if (this._glowMeshes && this._glowMeshes.length) {
+        let maxTiltAll = 0;
+        let baseN = null;
+        let topN = null;
+        for (let i = 0; i < this.dynamicMeshes.length; i++) {
+          const nd = this.dynamicMeshes[i];
+          if (!baseN || nd.mesh.position.y < baseN.mesh.position.y) baseN = nd;
+          if (!topN || nd.mesh.position.y > topN.mesh.position.y) topN = nd;
+          let mu = 0;
+          for (let k = 0; k < 3; k++) {
+            ax.set(k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0).applyQuaternion(nd.mesh.quaternion);
+            if (Math.abs(ax.y) > mu) mu = Math.abs(ax.y);
+          }
+          const tl = (Math.acos(Math.min(1, mu)) * 180) / Math.PI;
+          if (tl > maxTiltAll) maxTiltAll = tl;
+        }
+        let lean = 0;
+        if (baseN && topN && baseN !== topN) {
+          lean = Math.hypot(topN.mesh.position.x - baseN.mesh.position.x, topN.mesh.position.z - baseN.mesh.position.z);
+        }
+        const riskT = Math.max(0, Math.min(1, Math.max(maxTiltAll / 32, lean / 0.62)));
+        this._towerRisk = (this._towerRisk || 0) + (riskT - (this._towerRisk || 0)) * (1 - Math.exp(-5 * dt));
+        const r = this._towerRisk;
+        const col = this._glowCol || (this._glowCol = new THREE.Color());
+        const cg = [0.12, 0.88, 0.42], cy = [1.0, 0.82, 0.14], cr = [1.0, 0.16, 0.12];
+        const a = r < 0.5 ? cg : cy, b = r < 0.5 ? cy : cr, u = r < 0.5 ? r / 0.5 : (r - 0.5) / 0.5;
+        col.setRGB(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u);
+        this._glowMeshes = this._glowMeshes.filter((m) => m.parent);
+        for (const gm of this._glowMeshes) {
+          for (const mt of gm.userData.glowMats) {
+            mt.color.copy(col).lerp(new THREE.Color(1, 1, 1), 0.25);
+            mt.emissive.copy(col);
+            mt.emissiveIntensity = 0.55 + 0.35 * r;
+          }
+        }
+      }
+
       let target = 0;
       if (best) {
         const tiltK = Math.max(0, Math.min(1, (bestTilt - 18) / 18));

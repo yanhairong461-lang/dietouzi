@@ -14,6 +14,7 @@
       this.pairCooldowns = new Map();
       this.voiceDuck = 1.0;
       this.voiceFiles = {
+        start: 'audio/voice/start.mp3',
         nice: 'audio/voice/nice.mp3',
         great: 'audio/voice/great.mp3',
         smooth: 'audio/voice/smooth.mp3',
@@ -21,12 +22,16 @@
         amazing: 'audio/voice/amazing.mp3',
         legend: 'audio/voice/legend.mp3',
         so_close: 'audio/voice/so_close.mp3',
-        new_record: 'audio/voice/new_record.mp3'
+        new_record: 'audio/voice/new_record.mp3',
+        game_over: 'audio/voice/game_over.mp3'
       };
       this.voiceRawBuffers = new Map();
       this.voiceDecoded = new Map();
+      this.voiceElements = new Map();
       this.voicePreloadStarted = false;
+      this.voiceElementsUnlocked = false;
       this._currentVoiceSource = null;
+      this._currentVoiceGain = null;
       this._currentHtmlAudio = null;
 
       const onGesture = () => this.unlock();
@@ -99,6 +104,39 @@
       }
       this.preloadVoices();
       this._decodePendingVoices();
+      this._unlockHtmlVoiceElements();
+    }
+
+    _unlockHtmlVoiceElements() {
+      if (this.voiceElementsUnlocked || typeof window === 'undefined' || typeof window.Audio !== 'function') return;
+      this.voiceElementsUnlocked = true;
+      Object.keys(this.voiceFiles).forEach((key) => {
+        try {
+          let el = this.voiceElements.get(key);
+          if (!el) {
+            el = new window.Audio(this.voiceFiles[key]);
+            el.preload = 'auto';
+            this.voiceElements.set(key, el);
+          }
+          el.muted = true;
+          const p = el.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              try {
+                el.pause();
+                el.currentTime = 0;
+                el.muted = false;
+              } catch (_) {}
+            }).catch(() => {
+              el.muted = false;
+            });
+          } else {
+            el.pause();
+            el.currentTime = 0;
+            el.muted = false;
+          }
+        } catch (_) {}
+      });
     }
 
     preloadVoices() {
@@ -142,6 +180,9 @@
 
     _resolveVoiceKey(text) {
       const s = String(text || '').toLowerCase();
+      if (this.voiceFiles[s]) return s;
+      if (s.includes('ready') || s.includes('start') || s.includes('stack')) return 'start';
+      if (s.includes('game over') || s.includes('good try')) return 'game_over';
       if (s.includes('record') || s.includes('fantastic')) return 'new_record';
       if (s.includes('close')) return 'so_close';
       if (s.includes('legend')) return 'legend';
@@ -154,8 +195,21 @@
 
     stopCurrentVoice() {
       if (this._currentVoiceSource) {
-        try { this._currentVoiceSource.stop(); } catch (_) {}
+        const oldSrc = this._currentVoiceSource;
+        const oldGain = this._currentVoiceGain;
         this._currentVoiceSource = null;
+        this._currentVoiceGain = null;
+        try {
+          if (oldGain && this.ctx) {
+            const now = this.ctx.currentTime;
+            oldGain.gain.cancelScheduledValues(now);
+            oldGain.gain.setValueAtTime(Math.max(0.0001, oldGain.gain.value), now);
+            oldGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+            oldSrc.stop(now + 0.05);
+          } else {
+            oldSrc.stop();
+          }
+        } catch (_) {}
       }
       if (this._currentHtmlAudio) {
         try {
@@ -192,7 +246,58 @@
       });
     }
 
-    // 播放本地英语语音 MP3（优先 Web Audio BufferSource 绕过微信/iOS 限制，防重叠）
+    // 直接按 key 播放女声（如 start / game_over / nice 等，不叠加多余和弦）
+    playVoice(key) {
+      if (this.muted || !key) return;
+      const resolved = this._resolveVoiceKey(key);
+      const url = this.voiceFiles[resolved];
+      if (!url) return;
+
+      this.stopCurrentVoice();
+      const ctx = this.ensureReadyCtx();
+      if (ctx) {
+        this._decodePendingVoices();
+        const decoded = this.voiceDecoded.get(resolved);
+        if (decoded) {
+          try {
+            const src = ctx.createBufferSource();
+            src.buffer = decoded;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.96 * this.voiceDuck, ctx.currentTime);
+            src.connect(g);
+            g.connect(ctx.destination);
+            src.onended = () => {
+              if (this._currentVoiceSource === src) {
+                this._currentVoiceSource = null;
+                this._currentVoiceGain = null;
+              }
+            };
+            this._currentVoiceSource = src;
+            this._currentVoiceGain = g;
+            src.start(0);
+            return;
+          } catch (_) {}
+        }
+      }
+
+      if (typeof window !== 'undefined' && typeof window.Audio === 'function') {
+        try {
+          let audio = this.voiceElements.get(resolved);
+          if (!audio) {
+            audio = new window.Audio(url);
+            this.voiceElements.set(resolved, audio);
+          }
+          audio.muted = false;
+          audio.volume = Math.min(1, 0.96 * this.voiceDuck);
+          audio.currentTime = 0;
+          this._currentHtmlAudio = audio;
+          const p = audio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+    }
+
+    // 播放本地英语语音 MP3（优先 Web Audio BufferSource 绕过微信/iOS 限制，平滑防重叠）
     speakPraise(text, opts = {}) {
       if (this.muted || !text) return;
       const tier = opts.tier || 'normal';
@@ -201,44 +306,7 @@
       } else {
         this.praiseChime(tier);
       }
-
-      const key = this._resolveVoiceKey(text);
-      const url = this.voiceFiles[key];
-      if (!url) return;
-
-      this.stopCurrentVoice();
-      const ctx = this.ensureReadyCtx();
-      if (ctx) {
-        this._decodePendingVoices();
-        const decoded = this.voiceDecoded.get(key);
-        if (decoded) {
-          try {
-            const src = ctx.createBufferSource();
-            src.buffer = decoded;
-            const g = ctx.createGain();
-            g.gain.setValueAtTime(0.95 * this.voiceDuck, ctx.currentTime);
-            src.connect(g);
-            g.connect(ctx.destination);
-            src.onended = () => {
-              if (this._currentVoiceSource === src) this._currentVoiceSource = null;
-            };
-            this._currentVoiceSource = src;
-            src.start(0);
-            return;
-          } catch (_) {}
-        }
-      }
-
-      // 兜底：若 Buffer 尚未解码完成，使用 HTML5 Audio 直接播放本地 MP3
-      if (typeof window !== 'undefined' && typeof window.Audio === 'function') {
-        try {
-          const audio = new window.Audio(url);
-          audio.volume = Math.min(1, 0.95 * this.voiceDuck);
-          this._currentHtmlAudio = audio;
-          const p = audio.play();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch (_) {}
-      }
+      this.playVoice(text);
     }
 
     toggleMute() {

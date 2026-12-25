@@ -385,11 +385,9 @@
       scene3d.spawnRecordSparkles(pos);
     }
 
-    // 里程碑（5 / 10 / 15 / 20+）
+    // 里程碑（5 层 Awesome / 10 层 Amazing / 15 层及以上 Legend）
     if (layers >= 5 && layers % 5 === 0) {
-      const words = ['Awesome!', 'Amazing!', 'Unbelievable!', 'Legend!'];
-      const idx = Math.min(words.length - 1, Math.floor(layers / 5) - 1);
-      const word = words[idx];
+      const word = layers === 5 ? 'Awesome!' : (layers === 10 ? 'Amazing!' : 'Legend!');
       spawnPraiseFloat(word.toUpperCase(), 'milestone');
       window.DiceAudio.speakPraise(word, { tier: 'milestone', rate: 1.1 });
       return;
@@ -1043,6 +1041,8 @@
     if (state.brokenRecord) {
       window.DiceAudio.victoryChord();
       state.stopConfetti = startGoldConfetti();
+    } else {
+      window.DiceAudio.playVoice('game_over');
     }
   }
 
@@ -1081,6 +1081,8 @@
     if (isDuelWin) {
       window.DiceAudio.victoryChord();
       state.stopConfetti = startGoldConfetti();
+    } else {
+      window.DiceAudio.playVoice('game_over');
     }
   }
 
@@ -1109,6 +1111,7 @@
     physics.reset();
     scene3d.clearDynamicDice();
     window.DiceAudio.tick();
+    window.DiceAudio.playVoice('start');
     prepareSoloAim();
   }
 
@@ -1561,6 +1564,7 @@
     socket.on('match_started', (m) => {
       $('room-sheet').classList.add('hidden');
       applyOnlineMatchTurn(m, `🚀 对局开始！由 ${m.activeName} 先手`);
+      window.DiceAudio.playVoice('start');
     });
 
     socket.on('match_state', (m) => {
@@ -2045,10 +2049,11 @@
     }
     if (btnHang) btnHang.addEventListener('click', () => voiceCtrl && voiceCtrl.leave(false));
 
-    // 设置抽屉与音效
+    // 设置抽屉与音效（点击切换女声/静音并弹出简短提示）
     const toggleMute = () => {
-      window.DiceAudio.toggleMute();
+      const muted = window.DiceAudio.toggleMute();
       updateHudUI();
+      showToast(muted ? '🔇 已静音' : '🔊 女声语音已开启');
     };
     $('btn-sound-toggle').addEventListener('click', toggleMute);
     $('btn-drawer-sound').addEventListener('click', toggleMute);

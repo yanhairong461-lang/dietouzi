@@ -658,8 +658,8 @@
       this.targetOrbitYaw = 0.32;
       this.orbitPitch = 0.56;
       this.targetOrbitPitch = 0.56;
-      this.orbitDist = 6.2;
-      this.targetOrbitDist = 6.2;
+      this.orbitDist = 6.8;
+      this.targetOrbitDist = 6.8;
       this.camLookY = 0.9;
       this.targetCamLookY = 0.9;
       this.isOverviewMode = false;
@@ -1616,8 +1616,8 @@
       const isPortrait = this.camera && this.camera.aspect < 0.85;
       // 1:1 严格跟随塔顶高度，确保任意层数下上方待落骰与最上 3~4 层始终完整居中入画
       const normalLookY = Math.max(0.85, topY - 0.82);
-      const baseDist = isPortrait ? 7.2 : 6.2;
-      const tallDist = isPortrait ? 9.6 : 8.4;
+      const baseDist = isPortrait ? 7.9 : 6.8;
+      const tallDist = isPortrait ? 10.5 : 9.2;
       const t = clamp(topY / 3.5, 0, 1);
       const normalDist = baseDist + (tallDist - baseDist) * t;
       return { normalLookY, normalDist };

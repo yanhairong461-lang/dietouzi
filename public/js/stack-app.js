@@ -1232,7 +1232,8 @@
     }
     const id = cfg.id || 'normal';
     const icon = cfg.icon || '🎲';
-    const text = MATERIAL_BRIEF[id] || (cfg.shortName || cfg.name || '普通骰');
+    const raw = MATERIAL_BRIEF[id] || (cfg.shortName || cfg.name || '普通骰');
+    const text = raw.replace(/\s*-\s*/g, ' · ');
     pill.className = 'material-pill mat-' + id;
     pill.textContent = icon + ' ' + text;
   }
@@ -1277,7 +1278,7 @@
     if (btn) {
       btn.classList.toggle('is-active', next);
       btn.setAttribute('aria-pressed', next ? 'true' : 'false');
-      btn.textContent = next ? '🎯 返回视角' : '🔭 全景';
+      btn.title = next ? '返回正常游戏视角 (快捷键 V)' : '全景预览视角 (快捷键 V)';
     }
     updateHudUI();
   }
@@ -1286,10 +1287,9 @@
   function updateHudUI() {
     const isOnline = state.mode === 'online' && state.currentRoom;
     const roomPill = $('btn-room-pill');
-    if (isOnline) {
-      roomPill.textContent = `#${state.currentRoom.code} · ${state.currentRoom.players.length}人`;
-    } else {
-      roomPill.textContent = '🎲 单机 · 联机';
+    if (roomPill) {
+      roomPill.classList.toggle('is-online', !!isOnline);
+      roomPill.title = isOnline ? `联机房间 #${state.currentRoom.code} (${state.currentRoom.players.length}人)` : '创建或加入多人联机房';
     }
 
     $('btn-chat-quick').classList.toggle('hidden', !isOnline);
@@ -1297,12 +1297,16 @@
     $('btn-reset').classList.toggle('hidden', isOnline); // 联机用结算弹窗或房主重开
 
     const bestShow = isOnline ? (state.currentRoom.bestLayers || 0) : state.bestLayers;
-    $('hud-best-num').textContent = String(bestShow);
+    const hudBestEl = $('hud-best-num');
+    if (hudBestEl) hudBestEl.textContent = String(bestShow);
     $('drawer-best-val').textContent = `${state.bestLayers} 层`;
 
     const muted = window.DiceAudio.muted;
-    $('btn-sound-toggle').textContent = muted ? '🔇' : '🔊';
-    $('btn-sound-toggle').classList.toggle('is-muted', muted);
+    const soundBtn = $('btn-sound-toggle');
+    if (soundBtn) {
+      soundBtn.textContent = muted ? '🔇' : '🔊';
+      soundBtn.classList.toggle('is-muted', muted);
+    }
     $('drawer-sound-val').textContent = muted ? '关' : '开';
 
     const dropBtn = $('btn-drop');
@@ -1379,15 +1383,17 @@
     const strip = $('dice-result-strip');
     const row = $('mini-dice-row');
     const badge = $('pattern-badge');
-    const placedCount = state.stackedValues.length;
-    if (placedCount > 0) {
-      strip.classList.remove('is-hidden');
-      row.innerHTML = state.stackedValues.map((v) => dieSvgMarkup(v)).join('');
-      row.scrollLeft = row.scrollWidth;
-      badge.textContent = `${placedCount} 层`;
-    } else {
-      strip.classList.add('is-hidden');
-      row.innerHTML = '';
+    if (strip && row && badge) {
+      const placedCount = state.stackedValues.length;
+      if (placedCount > 0) {
+        strip.classList.remove('is-hidden');
+        row.innerHTML = state.stackedValues.map((v) => dieSvgMarkup(v)).join('');
+        row.scrollLeft = row.scrollWidth;
+        badge.textContent = `${placedCount} 层`;
+      } else {
+        strip.classList.add('is-hidden');
+        row.innerHTML = '';
+      }
     }
 
     updateScoreComboUI();
@@ -1432,7 +1438,7 @@
     pill.classList.remove('hidden');
     pill.classList.toggle('is-wobble', wobbling);
     const remain = Math.max(0, BREATH_REQUIRED_SEC - progress * BREATH_REQUIRED_SEC);
-    $('breath-label').textContent = wobbling ? '仍在晃动…' : '屏息稳住…';
+    $('breath-label').textContent = wobbling ? '仍在晃动' : '屏息稳住';
     $('breath-timer').textContent = `${remain.toFixed(1)}s`;
     $('breath-fill').style.width = `${Math.min(100, Math.max(0, progress * 100))}%`;
   }
@@ -2727,7 +2733,7 @@
           if (ovBtn) {
             ovBtn.classList.remove('is-active');
             ovBtn.setAttribute('aria-pressed', 'false');
-            ovBtn.textContent = '🔭 全景';
+            ovBtn.title = '全景预览视角 (快捷键 V)';
           }
           updateHudUI();
         }
@@ -2805,7 +2811,8 @@
       });
     });
     $('btn-sheet-poster').addEventListener('click', showInvitePoster);
-    $('btn-poster-open').addEventListener('click', showInvitePoster);
+    const posterOpenBtn = $('btn-poster-open');
+    if (posterOpenBtn) posterOpenBtn.addEventListener('click', showInvitePoster);
     $('btn-poster-close').addEventListener('click', () => $('poster-modal').classList.add('hidden'));
     $('poster-modal').addEventListener('click', (e) => {
       if (e.target.id === 'poster-modal') $('poster-modal').classList.add('hidden');
@@ -2892,7 +2899,8 @@
       updateHudUI();
       showToast(muted ? '🔇 已静音' : '🔊 女声语音已开启');
     };
-    $('btn-sound-toggle').addEventListener('click', toggleMute);
+    const soundToggleBtn = $('btn-sound-toggle');
+    if (soundToggleBtn) soundToggleBtn.addEventListener('click', toggleMute);
     $('btn-drawer-sound').addEventListener('click', toggleMute);
 
     const drawer = $('menu-drawer');

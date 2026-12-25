@@ -21,44 +21,53 @@
       <div id="speech-bubble-layer" class="speech-bubble-layer" aria-hidden="true"></div>
     </div>
 
-    <!-- 顶部透明悬浮 HUD（继承【大话骰】香槟金磨砂胶囊体系） -->
+    <!-- 顶部单行悬浮 HUD：左上无框悬浮分数 + 右上单颗珍珠白磨砂三功能胶囊 -->
     <header class="top-hud">
       <div class="top-left-group">
-        <button id="btn-room-pill" class="room-pill is-online" type="button" title="创建或加入多人联机房">🎲 单机 · 联机</button>
-        <button id="btn-poster-open" class="btn-top-share" type="button" aria-label="邀请好友同桌叠塔" title="邀请好友同桌叠塔">📤</button>
+        <div id="score-hud-wrap" class="score-hud-wrap" aria-live="polite">
+          <div id="score-hud-pill" class="score-hud-pill">
+            <div id="hud-score-num" class="score-v">0</div>
+            <div class="score-best-row">BEST <span id="hud-best-score-num">0</span></div>
+          </div>
+          <div id="combo-badge" class="combo-badge hidden">🔥 x1</div>
+        </div>
         <div id="voice-ctrl-wrap" class="voice-ctrl-wrap hidden">
           <button id="btn-voice-main" class="btn-voice-main" type="button">🎙️ 连麦</button>
           <button id="btn-voice-ptt" class="btn-voice-ptt" type="button">按住说话</button>
           <button id="btn-voice-hangup" class="btn-voice-hangup hidden" type="button" aria-label="退出语音">✕</button>
         </div>
-        <div class="best-pill" id="hud-best-pill">🏆 <span id="hud-best-num">0</span> 层</div>
       </div>
 
-      <div class="wx-capsule" role="group">
-        <button id="btn-sound-toggle" class="wx-cap-btn" type="button" aria-label="音效开关" title="音效开关">🔊</button>
-        <span class="wx-cap-div" aria-hidden="true"></span>
-        <button id="btn-menu-drawer" class="wx-cap-btn" type="button" aria-label="设置与规则" title="设置与规则">•••</button>
+      <div class="pearl-top-capsule" role="group" aria-label="顶部工具栏">
+        <button id="btn-room-pill" class="pearl-cap-btn" type="button" title="多人联机房间" aria-label="多人联机房间">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="3.2"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16.5 3.8a3.2 3.2 0 0 1 0 6.4"/>
+          </svg>
+          <span class="online-dot" aria-hidden="true"></span>
+        </button>
+        <button id="btn-overview-toggle" class="pearl-cap-btn" type="button" aria-pressed="false" title="全景预览视角 (快捷键 V)" aria-label="全景预览视角">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v2"/>
+            <path d="M20 16v2a2 2 0 0 1-2 2h-2"/>
+            <path d="M8 20H6a2 2 0 0 1-2-2v-2"/>
+            <rect x="7.5" y="9" width="6.5" height="6" rx="1.2"/>
+            <path d="M14 11l3-1.6v5.2L14 13"/>
+          </svg>
+        </button>
+        <button id="btn-menu-drawer" class="pearl-cap-btn" type="button" title="设置、声音与规则" aria-label="设置与规则">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <!-- 右上角精简全景视角切换按钮 -->
-    <div class="sub-hud-row">
-      <button id="btn-overview-toggle" class="btn-overview-toggle" type="button" aria-pressed="false" title="切换全景预览视角 (快捷键 V)">🔭 全景</button>
-    </div>
-
-    <!-- 左上角极简总分胶囊 + Perfect 连击徽章（避开顶部栏与主操作区） -->
-    <div id="score-hud-wrap" class="score-hud-wrap" aria-live="polite">
-      <div id="score-hud-pill" class="score-hud-pill">
-        <div class="score-main-row">
-          <span class="score-k">SCORE</span>
-          <span id="hud-score-num" class="score-v">0</span>
-        </div>
-        <div class="score-best-row">BEST <span id="hud-best-score-num">0</span></div>
-      </div>
-      <div id="combo-badge" class="combo-badge hidden">🔥 x1</div>
-    </div>
-
-    <!-- 顶部中央：联机回合栏 + 15s 倒计时 / 屏息稳定进度条 / 操作微提示 -->
+    <!-- 顶部中央：联机回合栏 + 极细珍珠白屏息微光进度条 / 轻量提示 -->
     <div class="top-center-stack">
       <!-- 联机回合头像席位与状态栏 -->
       <div id="online-turn-bar" class="online-turn-bar hidden">
@@ -75,16 +84,15 @@
         <span id="voice-wave-name" class="voice-wave-name"></span>
       </div>
 
-      <!-- 高空失重奇遇霓虹提示条（不遮挡主操作） -->
+      <!-- 高空失重 / 子弹时间 / 恶魔契约提示条 -->
       <div id="zerog-pill" class="zerog-pill hidden" aria-live="polite">🌌 即将进入高空失重！</div>
-      <!-- 子弹时间提示条 + 恶魔契约进度徽章 -->
       <div id="bullet-time-pill" class="bullet-time-pill hidden" aria-live="polite">⚡ 子弹时间！快放反方向配重！</div>
       <div id="devil-pill" class="devil-pill hidden" aria-live="polite">😈 契约中 0/3</div>
 
-      <!-- 1.5s 屏息稳定进度胶囊 -->
+      <!-- 1.5s 无框极细珍珠白屏息判定进度条 -->
       <div id="breath-pill" class="breath-pill hidden" aria-live="polite">
         <div class="breath-top">
-          <span id="breath-label" class="breath-label">屏息稳住…</span>
+          <span id="breath-label" class="breath-label">屏息稳住</span>
           <span id="breath-timer" class="breath-timer">1.5s</span>
         </div>
         <div class="breath-track">
@@ -92,28 +100,29 @@
         </div>
       </div>
 
-      <div id="aim-hint-pill" class="aim-hint-pill">左键/单指瞄准 · 右键/双指转视角 · 空格松手</div>
+      <div id="aim-hint-pill" class="aim-hint-pill">单指拖拽瞄准 · 双指旋转视角</div>
     </div>
 
-    <!-- 右侧边缘简洁视角工具组：「转 90°」+「回正视角」 -->
+    <!-- 右侧边缘极简 2 颗磨砂珍珠白微钮：视角回正 + 拍桌救塔 -->
     <div class="side-cam-tools">
-      <button id="btn-side-rotate-90" class="btn-side-rotate" type="button" title="平滑旋转视角 90° 检查前后对齐 (快捷键 R)" aria-label="视角旋转 90°">
-        <span class="side-rot-icon">↻</span>
-        <span class="side-rot-lbl">90°</span>
+      <button id="btn-side-reset-cam" class="btn-side-pearl" type="button" title="一键回正至默认操作视角" aria-label="回正视角">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <polyline points="21 3 21 9 15 9"/>
+        </svg>
       </button>
-      <button id="btn-side-reset-cam" class="btn-side-rotate" type="button" title="一键回正至默认操作视角" aria-label="回正视角">
-        <span class="side-rot-icon">⟲</span>
-        <span class="side-rot-lbl">回正</span>
+      <button id="btn-table-slap" class="btn-side-pearl btn-table-slap is-locked" type="button" title="玄学拍桌救塔（每局1次 · 3层解锁 · 支持手机摇一摇）" aria-label="玄学拍桌救塔">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 11V6a2 2 0 0 0-4 0v4"/>
+          <path d="M14 10V4a2 2 0 0 0-4 0v6"/>
+          <path d="M10 10.5V6a2 2 0 0 0-4 0v8"/>
+          <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.5L3.3 16a2 2 0 0 1 3-2.6L8 15"/>
+        </svg>
+        <span id="slap-badge" class="slap-badge">1</span>
       </button>
     </div>
 
-    <!-- 右下角极简备用按钮：每局一次「玄学拍桌」（手机端亦可摇一摇触发） -->
-    <button id="btn-table-slap" class="btn-table-slap is-locked" type="button" title="玄学拍桌救塔（每局1次 · 3层解锁 · 支持手机摇一摇）" aria-label="玄学拍桌救塔">
-      <span class="slap-icon">🖐️</span>
-      <span id="slap-badge" class="slap-badge">1</span>
-    </button>
-
-    <!-- 塔旁实时层数跟随标签 + BEST 线右侧标注 + 英文动感飘字 + 破纪录横幅/礼花层（全不挡操作） -->
+    <!-- 塔旁实时层数跟随标签 + BEST 线右侧标注 + 动感飘字 + 破纪录横幅/礼花层 -->
     <div id="tower-layer-tag" class="tower-layer-tag hidden" aria-hidden="true">第 1 层</div>
     <div id="best-line-tag" class="best-line-tag hidden" aria-hidden="true">BEST 0层</div>
     <div id="bomb-countdown-tag" class="bomb-countdown-tag hidden" aria-live="polite">💣 5.0s</div>
@@ -124,24 +133,32 @@
     <div id="save-flash-overlay" class="save-flash-overlay hidden" aria-hidden="true"></div>
     <canvas id="record-fx-canvas" class="record-fx-canvas" aria-hidden="true"></canvas>
 
-    <!-- 底部超紧凑控制坞 -->
+    <!-- 底部紧贴安全边控制坞（移除占高度的缩略条，彻底露全底层骰子） -->
     <footer class="bottom-dock">
-      <!-- 底部固定材质状态栏（普通/全景视角均可见） -->
+      <!-- 特殊骰磨砂珍珠白小胶囊 -->
       <div id="material-pill" class="material-pill hidden" aria-live="polite"></div>
 
-      <!-- 已稳固层数朝上点数迷你白陶骰条 -->
-      <div id="dice-result-strip" class="dice-result-strip is-hidden">
-        <span class="strip-label">已叠</span>
-        <div id="mini-dice-row" class="mini-dice-row"></div>
-        <span id="pattern-badge" class="pattern-badge">0 层</span>
-      </div>
-
-      <!-- 底部极简操作行 -->
+      <!-- 底部对称珍珠白陶瓷操控行 -->
       <div class="dock-actions">
-        <button id="btn-chat-quick" class="btn-glass-circle hidden" type="button" aria-label="快捷喊话" title="快捷喊话 / 表情">💬</button>
-        <button id="btn-rotate-90" class="btn-glass-pill" type="button" title="顺滑旋转视角 90° (快捷键 R)">↻ 90°</button>
-        <button id="btn-drop" class="btn-coral-main" type="button">松手放置</button>
-        <button id="btn-reset" class="btn-glass-circle" type="button" aria-label="重新开始" title="重新开始">↺</button>
+        <button id="btn-chat-quick" class="btn-pearl-circle hidden" type="button" aria-label="快捷喊话" title="快捷喊话 / 表情">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </button>
+        <button id="btn-rotate-90" class="btn-pearl-circle" type="button" title="顺滑旋转视角 90° (快捷键 R)" aria-label="旋转视角 90°">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22.5 14a8.5 8.5 0 1 1-4.1-7.3"/>
+            <polyline points="17.5 3.6 19.6 6.8 16.0 7.6"/>
+            <text x="13.8" y="17.2" text-anchor="middle" font-size="8.2" font-weight="700" fill="currentColor" stroke="none" font-family="-apple-system, BlinkMacSystemFont, sans-serif">90°</text>
+          </svg>
+        </button>
+        <button id="btn-drop" class="btn-pearl-main" type="button">松手放置</button>
+        <button id="btn-reset" class="btn-pearl-circle" type="button" aria-label="重新开始" title="重新开始">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 14L4 9l5-5"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+        </button>
       </div>
     </footer>
 

@@ -2481,3 +2481,374 @@ button.room-pill:active {
   z-index: 35;
   pointer-events: none;
 }
+
+/* =====================================================================
+ * 珍珠白陶瓷轻奢风（Satin Pearl Ceramic）全局 UI 重构
+ * 完美搭配皇家蓝绒布圆桌，彻底消除黑金厚重感与画面遮挡
+ * ===================================================================== */
+:root {
+  --pearl-ink: #121E36;
+  --pearl-ink-soft: rgba(18, 30, 54, 0.72);
+  --pearl-frosted: rgba(240, 245, 255, 0.84);
+  --pearl-border: rgba(255, 255, 255, 0.88);
+  --pearl-ceramic-bg: linear-gradient(180deg, #FFFFFF 0%, #EEF2F7 100%);
+  --pearl-ceramic-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.92),
+    inset 0 -2px 4px rgba(15, 28, 58, 0.12),
+    0 6px 18px rgba(5, 12, 30, 0.35);
+  --pearl-frosted-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.85),
+    inset 0 -1px 3px rgba(15, 28, 58, 0.08),
+    0 4px 14px rgba(5, 12, 30, 0.28);
+}
+
+/* 1. 顶部单行极简留白栏 */
+.top-hud {
+  align-items: flex-start;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 0;
+}
+
+.top-left-group {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* 左上角无框悬浮分数（完全去底框、去描边） */
+.score-hud-wrap {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.score-hud-pill {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.score-hud-pill .score-v {
+  font-family: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", serif;
+  font-size: 30px !important;
+  font-weight: 700 !important;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: #FFFFFF !important;
+  text-shadow: 0 2px 12px rgba(3, 10, 28, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.score-hud-pill .score-best-row {
+  font-size: 11px !important;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: rgba(220, 232, 250, 0.68) !important;
+  text-shadow: 0 1px 6px rgba(3, 10, 28, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 右上角单颗磨砂珍珠白三功能胶囊 */
+.pearl-top-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 38px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pearl-frosted);
+  border: 1px solid var(--pearl-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--pearl-frosted-shadow);
+}
+
+.pearl-cap-btn {
+  appearance: none;
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--pearl-ink);
+  width: 36px;
+  height: 32px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.pearl-cap-btn:active {
+  transform: scale(0.9);
+  background: rgba(18, 30, 54, 0.08);
+}
+
+.pearl-cap-btn.is-active {
+  background: rgba(18, 30, 54, 0.14);
+  color: #0b162c;
+}
+
+.pearl-cap-btn .online-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.85);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.pearl-cap-btn.is-online .online-dot {
+  opacity: 1;
+}
+
+/* 2. 顶部中央安全留白区：无框极细珍珠白屏息判定进度条 */
+.top-center-stack {
+  top: calc(74px + env(safe-area-inset-top, 0px)) !important;
+  gap: 6px;
+}
+
+.breath-pill {
+  width: 214px;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  gap: 7px;
+}
+
+.breath-pill.is-wobble {
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.breath-top {
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 8px rgba(3, 10, 28, 0.55);
+}
+
+.breath-label {
+  color: rgba(255, 255, 255, 0.94) !important;
+}
+
+.breath-pill.is-wobble .breath-label {
+  color: #ffd0c2 !important;
+}
+
+.breath-timer {
+  color: rgba(255, 255, 255, 0.94) !important;
+  font-weight: 600;
+}
+
+.breath-track {
+  height: 5px !important;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 1px 6px rgba(3, 10, 28, 0.35);
+}
+
+.breath-fill {
+  background: linear-gradient(90deg, #f3f7ff 0%, #ffffff 100%) !important;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.85) !important;
+}
+
+.breath-pill.is-wobble .breath-fill {
+  background: linear-gradient(90deg, #ff9d7e 0%, #ffe0d6 100%) !important;
+  box-shadow: 0 0 10px rgba(255, 160, 128, 0.85) !important;
+}
+
+.aim-hint-pill {
+  padding: 3px 10px;
+  background: rgba(8, 18, 44, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(240, 246, 255, 0.78);
+  font-size: 11px;
+}
+
+/* 3. 右侧边缘仅 2 颗磨砂珍珠白微钮（视角回正 + 拍桌救塔） */
+.side-cam-tools {
+  right: 14px !important;
+  top: 56% !important;
+  gap: 12px !important;
+}
+
+.btn-side-pearl {
+  appearance: none;
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--pearl-border);
+  background: var(--pearl-frosted);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--pearl-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--pearl-frosted-shadow);
+  transition: transform 0.15s ease, opacity 0.2s ease, filter 0.2s ease;
+}
+
+.btn-side-pearl:active {
+  transform: scale(0.9);
+}
+
+.btn-side-pearl.btn-table-slap {
+  position: relative !important;
+  right: auto !important;
+  bottom: auto !important;
+  border-color: var(--pearl-border) !important;
+  background: var(--pearl-frosted) !important;
+  color: var(--pearl-ink) !important;
+  box-shadow: var(--pearl-frosted-shadow) !important;
+}
+
+.btn-side-pearl.btn-table-slap .slap-badge {
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  line-height: 16px;
+  background: var(--pearl-ink) !important;
+  color: #FFFFFF !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  font-size: 9px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(5, 12, 30, 0.4);
+}
+
+.btn-side-pearl.btn-table-slap.is-locked {
+  opacity: 0.52;
+}
+
+.btn-side-pearl.btn-table-slap.is-used {
+  opacity: 0.28;
+  filter: grayscale(0.75);
+  pointer-events: none;
+}
+
+/* 4. 底部紧贴安全边控制坞（彻底露全底层骰子） */
+.bottom-dock {
+  padding: 0 16px max(16px, calc(env(safe-area-inset-bottom, 0px) + 10px)) !important;
+  gap: 0;
+}
+
+/* 特殊骰磨砂珍珠白提示胶囊（统一轻奢质感，覆盖旧版深色材质胶囊） */
+.material-pill,
+.material-pill[class*="mat-"] {
+  margin-bottom: 12px !important;
+  padding: 6px 15px !important;
+  border-radius: 999px !important;
+  background: var(--pearl-frosted) !important;
+  border: 1px solid var(--pearl-border) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  color: var(--pearl-ink) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.03em;
+  box-shadow: var(--pearl-frosted-shadow) !important;
+  text-shadow: none !important;
+}
+
+.dock-actions {
+  max-width: 368px;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+/* 左右珍珠白陶瓷圆形辅钮 */
+.btn-pearl-circle {
+  appearance: none;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: var(--pearl-ceramic-bg);
+  color: var(--pearl-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: var(--pearl-ceramic-shadow);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
+.btn-pearl-circle:active {
+  transform: translateY(1px) scale(0.93);
+}
+
+/* 居中宽幅珍珠白陶瓷主操作胶囊 */
+.btn-pearl-main {
+  appearance: none;
+  position: relative;
+  flex: 1 1 auto;
+  height: 50px;
+  max-width: 224px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: var(--pearl-ceramic-bg);
+  color: var(--pearl-ink);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: var(--pearl-ceramic-shadow);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, box-shadow 0.18s ease;
+}
+
+.btn-pearl-main:active:not(:disabled) {
+  transform: translateY(1px) scale(0.97);
+}
+
+.btn-pearl-main:disabled {
+  opacity: 0.88;
+  color: rgba(18, 30, 54, 0.78);
+  cursor: default;
+}
+
+/* 塔旁层数标签与 BEST 线同步柔和珍珠白微光风格 */
+.tower-layer-tag {
+  background: rgba(240, 245, 255, 0.84) !important;
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  color: var(--pearl-ink) !important;
+  text-shadow: none !important;
+  box-shadow: var(--pearl-frosted-shadow);
+}
+
+.tower-layer-tag.is-record {
+  background: linear-gradient(180deg, #fffdf5 0%, #f7e6b7 100%) !important;
+  border-color: rgba(255, 245, 210, 0.95) !important;
+  color: #5c3a06 !important;
+}

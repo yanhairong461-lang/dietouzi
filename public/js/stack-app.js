@@ -695,11 +695,9 @@
       } else if (stage === 2) {
         showToast('☁️ 冲上云霄 · 云海晚霞');
         window.DiceAudio.windSound(1400);
-        window.DiceAudio.playVoice('cloud');
       } else if (stage === 3) {
         showToast('🌌 冲出大气层 · 步入太空');
         window.DiceAudio.spaceRumbleSound();
-        window.DiceAudio.playVoice('space');
       }
     }
   }

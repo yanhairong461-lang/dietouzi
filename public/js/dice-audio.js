@@ -14,18 +14,16 @@
       this.pairCooldowns = new Map();
       this.voiceDuck = 1.0;
       this.voiceFiles = {
-        start: 'audio/voice/start.mp3?v=4',
-        nice: 'audio/voice/nice.mp3?v=4',
-        great: 'audio/voice/great.mp3?v=4',
-        smooth: 'audio/voice/smooth.mp3?v=4',
-        awesome: 'audio/voice/awesome.mp3?v=4',
-        amazing: 'audio/voice/amazing.mp3?v=4',
-        legend: 'audio/voice/legend.mp3?v=4',
-        so_close: 'audio/voice/so_close.mp3?v=4',
-        new_record: 'audio/voice/new_record.mp3?v=4',
-        game_over: 'audio/voice/game_over.mp3?v=4',
-        cloud: 'audio/voice/cloud.mp3?v=4',
-        space: 'audio/voice/space.mp3?v=4'
+        start: 'audio/voice/start.mp3?v=5',
+        nice: 'audio/voice/nice.mp3?v=5',
+        great: 'audio/voice/great.mp3?v=5',
+        smooth: 'audio/voice/smooth.mp3?v=5',
+        awesome: 'audio/voice/awesome.mp3?v=5',
+        amazing: 'audio/voice/amazing.mp3?v=5',
+        legend: 'audio/voice/legend.mp3?v=5',
+        so_close: 'audio/voice/so_close.mp3?v=5',
+        new_record: 'audio/voice/new_record.mp3?v=5',
+        game_over: 'audio/voice/game_over.mp3?v=5'
       };
       this.voiceRawBuffers = new Map();
       this.voiceDecoded = new Map();
@@ -220,6 +218,12 @@
         } catch (_) {}
         this._currentHtmlAudio = null;
       }
+      this.voiceElements.forEach((el) => {
+        try {
+          if (!el.paused) el.pause();
+          if (el.currentTime !== 0) el.currentTime = 0;
+        } catch (_) {}
+      });
     }
 
     // 清脆 Web Audio 提示音（与本地英语语音搭配或作兜底）

@@ -14,16 +14,16 @@
       this.pairCooldowns = new Map();
       this.voiceDuck = 1.0;
       this.voiceFiles = {
-        start: 'audio/voice/start.mp3?v=3',
-        nice: 'audio/voice/nice.mp3?v=3',
-        great: 'audio/voice/great.mp3?v=3',
-        smooth: 'audio/voice/smooth.mp3?v=3',
-        awesome: 'audio/voice/awesome.mp3?v=3',
-        amazing: 'audio/voice/amazing.mp3?v=3',
-        legend: 'audio/voice/legend.mp3?v=3',
-        so_close: 'audio/voice/so_close.mp3?v=3',
-        new_record: 'audio/voice/new_record.mp3?v=3',
-        game_over: 'audio/voice/game_over.mp3?v=3'
+        start: 'audio/voice/start.mp3?v=4',
+        nice: 'audio/voice/nice.mp3?v=4',
+        great: 'audio/voice/great.mp3?v=4',
+        smooth: 'audio/voice/smooth.mp3?v=4',
+        awesome: 'audio/voice/awesome.mp3?v=4',
+        amazing: 'audio/voice/amazing.mp3?v=4',
+        legend: 'audio/voice/legend.mp3?v=4',
+        so_close: 'audio/voice/so_close.mp3?v=4',
+        new_record: 'audio/voice/new_record.mp3?v=4',
+        game_over: 'audio/voice/game_over.mp3?v=4'
       };
       this.voiceRawBuffers = new Map();
       this.voiceDecoded = new Map();

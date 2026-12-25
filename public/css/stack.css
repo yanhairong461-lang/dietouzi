@@ -2560,6 +2560,51 @@ button.room-pill:active {
   font-variant-numeric: tabular-nums;
 }
 
+/* 右上角容器：三图标胶囊 + 极精巧双段模式切换小胶囊 */
+.top-right-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+
+.mode-seg-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(240, 245, 255, 0.20);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 3px 10px rgba(5, 12, 30, 0.24);
+}
+
+.mode-seg-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.80);
+  height: 20px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 20px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mode-seg-btn.is-active {
+  background: linear-gradient(180deg, #FFFFFF 0%, #EEF2F7 100%);
+  color: var(--pearl-ink);
+  font-weight: 700;
+  box-shadow: 0 1px 5px rgba(5, 12, 30, 0.24);
+}
+
 /* 右上角单颗磨砂珍珠白三功能胶囊 */
 .pearl-top-capsule {
   display: inline-flex;
@@ -2620,7 +2665,7 @@ button.room-pill:active {
 
 /* 2. 顶部中央安全留白区：无框极细珍珠白屏息判定进度条 */
 .top-center-stack {
-  top: calc(74px + env(safe-area-inset-top, 0px)) !important;
+  top: calc(96px + env(safe-area-inset-top, 0px)) !important;
   gap: 6px;
 }
 

@@ -9,6 +9,8 @@
   const TURN_TIME_MS = 15000;
   const BEST_KEY = 'lyj_stack_best_layers';
   const BEST_SCORE_KEY = 'lyj_stack_best_score';
+  const BEST_CLASSIC_KEY = 'lyj_stack_best_layers_classic';
+  const BEST_SCORE_CLASSIC_KEY = 'lyj_stack_best_score_classic';
   const AVATARS = ['😎', '🦊', '🐱', '🐼', '🦁', '🐸', '🦄', '🦉'];
   const QUICK_CHATS = ['手别抖！', '歪了歪了', '稳如泰山', '快松手～', '要倒啦！', '牛啊！', '别慌！', '拍桌干扰'];
 
@@ -127,32 +129,45 @@
     el.classList.remove('hidden');
   }
 
-  function loadBest() {
+  function loadBest(mode = 'wild') {
+    const key = mode === 'classic' ? BEST_CLASSIC_KEY : BEST_KEY;
     try {
-      return Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+      return Math.max(0, parseInt(localStorage.getItem(key) || '0', 10) || 0);
     } catch (_) {
       return 0;
     }
   }
 
-  function saveBest(val) {
+  function saveBest(val, mode = state.gameMode) {
+    const key = mode === 'classic' ? BEST_CLASSIC_KEY : BEST_KEY;
     try {
-      localStorage.setItem(BEST_KEY, String(Math.max(0, val | 0)));
+      localStorage.setItem(key, String(Math.max(0, val | 0)));
     } catch (_) {}
   }
 
-  function loadBestScore() {
+  function loadBestScore(mode = 'wild') {
+    const key = mode === 'classic' ? BEST_SCORE_CLASSIC_KEY : BEST_SCORE_KEY;
     try {
-      return Math.max(0, parseInt(localStorage.getItem(BEST_SCORE_KEY) || '0', 10) || 0);
+      return Math.max(0, parseInt(localStorage.getItem(key) || '0', 10) || 0);
     } catch (_) {
       return 0;
     }
   }
 
-  function saveBestScore(val) {
+  function saveBestScore(val, mode = state.gameMode) {
+    const key = mode === 'classic' ? BEST_SCORE_CLASSIC_KEY : BEST_SCORE_KEY;
     try {
-      localStorage.setItem(BEST_SCORE_KEY, String(Math.max(0, val | 0)));
+      localStorage.setItem(key, String(Math.max(0, val | 0)));
     } catch (_) {}
+  }
+
+  function syncModeBestRecords() {
+    state.bestLayers = loadBest(state.gameMode);
+    state.bestScore = loadBestScore(state.gameMode);
+    state.sessionBestBaseline = state.bestLayers;
+    state.sessionBestScoreBaseline = state.bestScore;
+    state.lastBestLineVal = -1;
+    updateScoreComboUI();
   }
 
   function formatScore(n) {
@@ -772,7 +787,7 @@
   }
 
   function updateLightningEvent(dt) {
-    if (!state.isAuthority || state.devilModalOpen) {
+    if (state.gameMode !== 'wild' || !state.isAuthority || state.devilModalOpen) {
       if (state.lightningEvent) clearLightningEvent();
       return;
     }
@@ -978,7 +993,7 @@
   }
 
   function updateUfoEvent(dt) {
-    if (!state.isAuthority || state.devilModalOpen) {
+    if (state.gameMode !== 'wild' || !state.isAuthority || state.devilModalOpen) {
       if (state.ufoEvent) clearUfoEvent();
       return;
     }
@@ -1096,7 +1111,7 @@
   }
 
   function maybeTriggerBulletTime() {
-    if (!state.isAuthority || state.bulletTime || state.devilModalOpen) return;
+    if (state.gameMode !== 'wild' || !state.isAuthority || state.bulletTime || state.devilModalOpen) return;
     if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER' || state.phase === 'WAITING_ROOM') return;
     if (!physics || physics.zeroG) return;
     const layers = state.stackedValues.length;
@@ -1236,6 +1251,41 @@
     const text = raw.replace(/\s*-\s*/g, ' · ');
     pill.className = 'material-pill mat-' + id;
     pill.textContent = icon + ' ' + text;
+  }
+
+  function updateModeSegUI() {
+    const isClassic = state.gameMode === 'classic';
+    const bWild = $('btn-mode-wild');
+    const bClassic = $('btn-mode-classic');
+    if (bWild) {
+      bWild.classList.toggle('is-active', !isClassic);
+      bWild.setAttribute('aria-selected', isClassic ? 'false' : 'true');
+    }
+    if (bClassic) {
+      bClassic.classList.toggle('is-active', isClassic);
+      bClassic.setAttribute('aria-selected', isClassic ? 'true' : 'false');
+    }
+  }
+
+  function switchGameMode(nextMode) {
+    const target = nextMode === 'classic' ? 'classic' : 'wild';
+    if (target === state.gameMode) return;
+    if (state.mode === 'online' && state.currentRoom && state.socket) {
+      if (state.currentRoom.hostToken !== state.token) {
+        showToast('仅房主可切换联机模式');
+        return;
+      }
+      state.socket.emit('set_game_mode', { mode: target });
+      return;
+    }
+    state.gameMode = target;
+    syncModeBestRecords();
+    updateModeSegUI();
+    window.DiceAudio.tick();
+    resetSoloGame();
+    showToast(target === 'classic'
+      ? '已切换至「经典模式」· 纯正物理叠高'
+      : '已切换至「百变危楼」· 19种特殊骰 + 奇遇事件');
   }
 
   function scheduleWildWind(windEvent) {
@@ -1399,6 +1449,7 @@
     updateScoreComboUI();
     updateDevilPillUI();
     updateTableSlapUI();
+    updateModeSegUI();
 
     if (scene3d) {
       $('diag-tremor').textContent = scene3d.getCurrentTremorAmplitude().toFixed(3);
@@ -1449,21 +1500,26 @@
     const surfaceY = physics.getTowerTopY();
     const towerCenter = physics.getTowerCenterXZ();
     let cfgId = 'normal';
-    const last1 = state.wildHistory.length ? state.wildHistory[state.wildHistory.length - 1] : null;
-    const forbidIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
-    if (state.devilContract && state.devilContract.active) {
-      // 恶魔契约进行中：必出高难骰（冰块/迷你/重铁随机，迷你后避开重铁防无解）
-      const devilPool = last1 === 'mini' ? ['ice', 'mini'] : ['ice', 'mini', 'heavy_iron'];
-      cfgId = devilPool[Math.floor(Math.random() * devilPool.length)];
-      state.pendingForceHeavyIron = false;
-    } else if (state.pendingForceHeavyIron && !forbidIron) {
-      cfgId = 'heavy_iron';
-      state.pendingForceHeavyIron = false;
+    if (state.gameMode === 'wild') {
+      const last1 = state.wildHistory.length ? state.wildHistory[state.wildHistory.length - 1] : null;
+      const forbidIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
+      if (state.devilContract && state.devilContract.active) {
+        // 恶魔契约进行中：必出高难骰（冰块/迷你/重铁随机，迷你后避开重铁防无解）
+        const devilPool = last1 === 'mini' ? ['ice', 'mini'] : ['ice', 'mini', 'heavy_iron'];
+        cfgId = devilPool[Math.floor(Math.random() * devilPool.length)];
+        state.pendingForceHeavyIron = false;
+      } else if (state.pendingForceHeavyIron && !forbidIron) {
+        cfgId = 'heavy_iron';
+        state.pendingForceHeavyIron = false;
+      } else {
+        state.pendingForceHeavyIron = false;
+        cfgId = window.DiceConfigRegistry.pickWildDiceType(state.wildHistory, nextLevel);
+      }
+      state.wildHistory.push(cfgId);
     } else {
       state.pendingForceHeavyIron = false;
-      cfgId = window.DiceConfigRegistry.pickWildDiceType(state.wildHistory, nextLevel);
+      state.pendingWildWind = null;
     }
-    state.wildHistory.push(cfgId);
     const cfg = window.DiceConfigRegistry.getDiceConfig(cfgId);
     state.currentDieConfig = cfg;
 
@@ -1492,7 +1548,7 @@
     setBreathUI(false);
     updateHudUI();
 
-    if (state.pendingWildWind) {
+    if (state.gameMode === 'wild' && state.pendingWildWind) {
       const we = state.pendingWildWind;
       state.pendingWildWind = null;
       scheduleWildWind(we);
@@ -1542,7 +1598,7 @@
     state.isAuthority = matchPayload.activeToken === state.token;
     state.currentHoverSpec = matchPayload.hoverSpec || null;
 
-    state.gameMode = 'wild';
+    state.gameMode = matchPayload.gameMode === 'classic' ? 'classic' : 'wild';
     if (matchPayload.turnPhase === 'aiming' && matchPayload.hoverSpec) {
       const hs = matchPayload.hoverSpec;
       const cfg = window.DiceConfigRegistry.getDiceConfig(hs.configId || 'normal');
@@ -1562,7 +1618,7 @@
       });
       scene3d.setTowerFocusHeight(state.prevDieTopY);
       state.phase = 'AIMING';
-      if (matchPayload.windEvent) {
+      if (state.gameMode === 'wild' && matchPayload.windEvent) {
         if (state.isAuthority) {
           scheduleWildWind(matchPayload.windEvent);
         } else {
@@ -1656,9 +1712,9 @@
     return (best && best.config && best.config.id) || 'normal';
   }
 
-  function fillResultCard(_modeKey, culpritId) {
+  function fillResultCard(modeKey, culpritId) {
     const modeEl = $('sum-mode');
-    if (modeEl) modeEl.textContent = '百变危楼';
+    if (modeEl) modeEl.textContent = modeKey === 'classic' ? '经典模式' : '百变危楼';
     const cEl = $('gameover-culprit');
     if (cEl) cEl.textContent = '翻车元凶：' + (CULPRIT_TEXT[culpritId] || CULPRIT_TEXT.normal);
 
@@ -1838,7 +1894,10 @@
     state.failReason = '';
     state.pendingWildWind = null;
     state.pendingForceHeavyIron = false;
-    state.gameMode = 'wild';
+    state.bestLayers = loadBest(state.gameMode);
+    state.bestScore = loadBestScore(state.gameMode);
+    state.sessionBestBaseline = state.bestLayers;
+    state.sessionBestScoreBaseline = state.bestScore;
     physics.reset();
     scene3d.clearDynamicDice();
     window.DiceAudio.tick();
@@ -1957,20 +2016,26 @@
     state.stackedValues.push(faceVal);
     const layers = state.stackedValues.length;
     updateAltitudeStage(layers);
-    // 【百变危楼】单机点数 1/6 彩蛋
-    if (faceVal === 1) {
-      const ang = Math.random() * Math.PI * 2;
-      state.pendingWildWind = {
-        dir: { x: Math.cos(ang), y: 0, z: Math.sin(ang) },
-        strength: 0.2,
-        durationMs: 1500
-      };
-      showToast(`✓ 第 ${layers} 层稳住（1点）· 下回合将刮起侧风！`);
-    } else if (faceVal === 6) {
-      state.pendingForceHeavyIron = true;
-      showToast(`✓ 第 ${layers} 层稳住（6点）· 下回合强制重铁骰！`);
-    } else if (isMiniBonus) {
-      showToast(`💎 迷你骰稳住！额外赏金 +200 分！`);
+    // 【百变危楼】单机点数 1/6 彩蛋（经典模式纯正叠高不触发彩蛋）
+    if (state.gameMode === 'wild') {
+      if (faceVal === 1) {
+        const ang = Math.random() * Math.PI * 2;
+        state.pendingWildWind = {
+          dir: { x: Math.cos(ang), y: 0, z: Math.sin(ang) },
+          strength: 0.2,
+          durationMs: 1500
+        };
+        showToast(`✓ 第 ${layers} 层稳住（1点）· 下回合将刮起侧风！`);
+      } else if (faceVal === 6) {
+        state.pendingForceHeavyIron = true;
+        showToast(`✓ 第 ${layers} 层稳住（6点）· 下回合强制重铁骰！`);
+      } else if (isMiniBonus) {
+        showToast(`💎 迷你骰稳住！额外赏金 +200 分！`);
+      } else if (layers > state.bestLayers) {
+        showToast(`✨ 突破纪录！已稳住 ${layers} 层`);
+      } else {
+        showToast(`✓ 第 ${layers} 层稳住 · 朝上 ${faceVal} 点`);
+      }
     } else if (layers > state.bestLayers) {
       showToast(`✨ 突破纪录！已稳住 ${layers} 层`);
     } else {
@@ -1991,8 +2056,9 @@
         { peakTilt: state.roundPeakTilt, aligned: state.roundAligned, perfectTriggered }
       );
     }
-    // 每叠满 10 层（10、20、30…）弹出「恶魔契约」高空对赌（暂停物理与出牌）
+    // 每叠满 10 层（10、20、30…）仅百变危楼弹出「恶魔契约」高空对赌
     if (
+      state.gameMode === 'wild' &&
       layers >= 10 &&
       layers % 10 === 0 &&
       state.lastDevilContractLayer !== layers &&
@@ -2019,8 +2085,9 @@
         showToast('⚡ 马达骰启动 2.5s 抗震测试！');
       }
     }
-    // 第 8 层起：高空失重奇遇（22% 概率，间隔 >= 5 层，且场上无倒计时拆弹骰）
+    // 第 8 层起仅百变危楼：高空失重奇遇（22% 概率，间隔 >= 5 层，且场上无倒计时拆弹骰）
     if (
+      state.gameMode === 'wild' &&
       layers >= 8 &&
       (layers - state.lastZeroGLayer) >= 5 &&
       !physics.getActiveBomb() &&
@@ -2309,7 +2376,8 @@
     socket.on('room_joined', (data) => {
       state.mode = 'online';
       state.currentRoom = data.room;
-      state.gameMode = 'wild';
+      state.gameMode = data.room.gameMode === 'classic' ? 'classic' : 'wild';
+      syncModeBestRecords();
       window.history.replaceState(null, '', `/?room=${data.room.code}`);
       document.title = `来一局 · 叠骰子 #${data.room.code}`;
       if (data.room.status === 'waiting') {
@@ -2335,9 +2403,18 @@
 
     socket.on('room_updated', (data) => {
       state.currentRoom = data.room;
-      state.gameMode = 'wild';
+      if (data.room && data.room.gameMode) {
+        state.gameMode = data.room.gameMode === 'classic' ? 'classic' : 'wild';
+      }
       renderRoomSheet();
       updateHudUI();
+    });
+
+    socket.on('game_mode_changed', (data) => {
+      state.gameMode = data && data.gameMode === 'classic' ? 'classic' : 'wild';
+      syncModeBestRecords();
+      updateModeSegUI();
+      showToast(state.gameMode === 'classic' ? '已切换至「经典模式」' : '已切换至「百变危楼」');
     });
 
     socket.on('match_started', (m) => {
@@ -2513,8 +2590,9 @@
             state.socket.emit('special_die_event', { turnSeq: state.match.turnSeq, kind: 'motor_start', id: lastDie.id });
           }
         }
-        // 联机第 8 层起：高空失重奇遇（22% 概率，间隔 >= 5 层，无拆弹骰）
+        // 联机第 8 层起仅百变危楼：高空失重奇遇（22% 概率，间隔 >= 5 层，无拆弹骰）
         if (
+          state.gameMode === 'wild' &&
           newLayers >= 8 &&
           (newLayers - state.lastZeroGLayer) >= 5 &&
           !physics.getActiveBomb() &&
@@ -2700,6 +2778,10 @@
 
     // 主按钮与快捷键
     $('btn-drop').addEventListener('click', () => releaseCurrentDie(false));
+    const btnModeWild = $('btn-mode-wild');
+    const btnModeClassic = $('btn-mode-classic');
+    if (btnModeWild) btnModeWild.addEventListener('click', () => switchGameMode('wild'));
+    if (btnModeClassic) btnModeClassic.addEventListener('click', () => switchGameMode('classic'));
     const overviewBtn = $('btn-overview-toggle');
     if (overviewBtn) {
       overviewBtn.addEventListener('click', () => {
@@ -3051,7 +3133,7 @@
           emitSpecial('glass_shattered', { id: entry.id, pos: pos ? [pos.x, pos.y, pos.z] : null });
         },
         onElementReaction: (ev) => {
-          if (!ev) return;
+          if (!ev || state.gameMode !== 'wild') return;
           const pos = ev.pos;
           if (scene3d) scene3d.spawnReactionFx(ev.kind, pos);
           if (ev.kind === 'quench_lock') {

@@ -334,7 +334,7 @@
       const tex = new THREE.CanvasTexture(canvas);
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(6, 6);
+      tex.repeat.set(3, 3);
       tex.anisotropy = 8;
       if (isSRGB) tex.encoding = THREE.sRGBEncoding;
       return tex;
@@ -656,8 +656,8 @@
       // 环绕相机状态（默认 ~32° 微俯角，支持右键/双指旋转、90° 快捷切换、随塔升高平滑爬升）
       this.orbitYaw = 0.32;
       this.targetOrbitYaw = 0.32;
-      this.orbitPitch = 0.56;
-      this.targetOrbitPitch = 0.56;
+      this.orbitPitch = 0.46;
+      this.targetOrbitPitch = 0.46;
       this.orbitDist = 6.8;
       this.targetOrbitDist = 6.8;
       this.camLookY = 0.9;
@@ -828,7 +828,7 @@
         sheen: new THREE.Color(0x3f82ff).convertSRGBToLinear().multiplyScalar(0.5),
         envMapIntensity: 0.22
       });
-      const tableMesh = new THREE.Mesh(new THREE.CircleGeometry(10.5, 72), tableMat);
+      const tableMesh = new THREE.Mesh(new THREE.CircleGeometry(4.8, 72), tableMat);
       tableMesh.rotation.x = -Math.PI / 2;
       tableMesh.position.y = 0;
       tableMesh.receiveShadow = true;
@@ -839,7 +839,7 @@
         transparent: true,
         depthWrite: false
       });
-      const vignetteMesh = new THREE.Mesh(new THREE.CircleGeometry(10.5, 72), vignetteMat);
+      const vignetteMesh = new THREE.Mesh(new THREE.CircleGeometry(4.8, 72), vignetteMat);
       vignetteMesh.rotation.x = -Math.PI / 2;
       vignetteMesh.position.y = 0.002;
       this.scene.add(vignetteMesh);
@@ -853,14 +853,14 @@
         clearcoatRoughness: 0.14,
         envMapIntensity: 0.62
       });
-      const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(10.72, 0.42, 24, 96), walnutMat);
+      const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(4.98, 0.24, 24, 96), walnutMat);
       rimMesh.rotation.x = Math.PI / 2;
-      rimMesh.position.y = 0.06;
+      rimMesh.position.y = 0.04;
       rimMesh.receiveShadow = true;
       this.scene.add(rimMesh);
 
       const seamShadow = new THREE.Mesh(
-        new THREE.RingGeometry(9.95, 10.35, 72),
+        new THREE.RingGeometry(4.56, 4.78, 72),
         new THREE.MeshBasicMaterial({
           color: 0x020714,
           transparent: true,
@@ -872,9 +872,9 @@
       seamShadow.position.y = 0.005;
       this.scene.add(seamShadow);
 
-      const goldTrim = new THREE.Mesh(new THREE.TorusGeometry(10.32, 0.055, 16, 96), this.goldMat);
+      const goldTrim = new THREE.Mesh(new THREE.TorusGeometry(4.74, 0.036, 16, 96), this.goldMat);
       goldTrim.rotation.x = Math.PI / 2;
-      goldTrim.position.y = 0.08;
+      goldTrim.position.y = 0.055;
       this.scene.add(goldTrim);
     }
 
@@ -1606,7 +1606,7 @@
       if (diff > Math.PI) diff -= twoPi;
       if (diff < -Math.PI) diff += twoPi;
       this.targetOrbitYaw = this.orbitYaw + diff;
-      this.targetOrbitPitch = 0.56;
+      this.targetOrbitPitch = 0.46;
       this.targetOrbitDist = normalDist;
       this.targetCamLookY = normalLookY;
     }

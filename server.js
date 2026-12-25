@@ -297,7 +297,7 @@ function pickWildDiceConfigId(history = [], nextLayer = 4) {
   }
   return candidates[candidates.length - 1].id;
 }
-function createHoverSpec(match) {
+function createHoverSpec(match, gameMode = 'wild') {
   const level = match.stackedValues.length + 1;
   const center = computeTowerTopCenter(match.towerSnapshot);
   const offR = level === 1 ? 0 : Math.min(0.16, 0.05 + (level - 2) * 0.014);
@@ -305,18 +305,22 @@ function createHoverSpec(match) {
   const startX = Math.max(-2.4, Math.min(2.4, center.x + Math.cos(offA) * offR));
   const startZ = Math.max(-2.4, Math.min(2.4, center.z + Math.sin(offA) * offR));
 
-  if (!Array.isArray(match.wildHistory)) match.wildHistory = [];
-  const last1 = match.wildHistory.length ? match.wildHistory[match.wildHistory.length - 1] : null;
-  const forbidForcedIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
   let configId = 'normal';
-  if (match.forceNextConfigId && !(forbidForcedIron && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
-    configId = match.forceNextConfigId;
-    match.forceNextConfigId = '';
+  if (gameMode === 'wild') {
+    if (!Array.isArray(match.wildHistory)) match.wildHistory = [];
+    const last1 = match.wildHistory.length ? match.wildHistory[match.wildHistory.length - 1] : null;
+    const forbidForcedIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
+    if (match.forceNextConfigId && !(forbidForcedIron && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
+      configId = match.forceNextConfigId;
+      match.forceNextConfigId = '';
+    } else {
+      match.forceNextConfigId = '';
+      configId = pickWildDiceConfigId(match.wildHistory, level);
+    }
+    match.wildHistory.push(configId);
   } else {
     match.forceNextConfigId = '';
-    configId = pickWildDiceConfigId(match.wildHistory, level);
   }
-  match.wildHistory.push(configId);
 
   return {
     id: match.nextDieId++,
@@ -592,7 +596,7 @@ io.on('connection', (socket) => {
     const room = {
       code,
       gameId: 'dicestack',
-      gameMode: 'wild',
+      gameMode: payload.gameMode === 'classic' ? 'classic' : 'wild',
       hostToken: user.token,
       status: 'waiting',
       bestLayers: 0,
@@ -910,7 +914,7 @@ io.on('connection', (socket) => {
       winnerToken: winnerSeat ? winnerSeat.token : '',
       winnerName: winnerSeat ? winnerSeat.name : '',
       reason,
-      gameMode: 'wild',
+      gameMode: room.gameMode || 'wild',
       culpritId: sanitizeText(payload.culpritId || 'normal', 20),
       layers: m.stackedValues.length,
       bestLayers: room.bestLayers || 0,
@@ -928,6 +932,27 @@ io.on('connection', (socket) => {
   });
 
   /* ====== 快捷聊天 / 预留互动与技能广播 ====== */
+  socket.on('set_game_mode', (payload = {}) => {
+    const user = socketToUser.get(socket.id);
+    if (!user) return;
+    const room = rooms.get(tokenToRoom.get(user.token));
+    if (!room) return;
+    if (room.hostToken !== user.token) {
+      socket.emit('error_msg', { message: '只有房主可以切换游戏模式' });
+      return;
+    }
+    const nextMode = payload.mode === 'classic' ? 'classic' : 'wild';
+    room.gameMode = nextMode;
+    room.lastActivity = Date.now();
+    const label = nextMode === 'classic' ? '经典模式' : '百变危楼';
+    pushChat(room, { text: `🎲 房主已切换至「${label}」`, system: true });
+    io.to(room.code).emit('game_mode_changed', { gameMode: nextMode });
+    broadcastRoomUpdate(room);
+    if (room.status === 'playing' || room.status === 'finished') {
+      startNewMatch(room, false);
+    }
+  });
+
   socket.on('chat_send', (payload = {}) => {
     const user = socketToUser.get(socket.id);
     if (!user) return;

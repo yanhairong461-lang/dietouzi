@@ -693,9 +693,9 @@
     if (stage > state.lastAltStage) {
       state.lastAltStage = stage;
       if (stage === 1) {
-        showToast('🏙️ 穿透屋顶 · 鸟瞰都市');
+        showToast('🏙️ 穿透霓虹高空 · 穿行摩天楼顶');
       } else if (stage === 2) {
-        showToast('☁️ 冲上云霄 · 云海晚霞');
+        showToast('☁️ 冲上云霄 · 霓虹云海晚霞');
         window.DiceAudio.windSound(1400);
       } else if (stage === 3) {
         showToast('🌌 冲出大气层 · 步入太空');

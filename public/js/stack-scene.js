@@ -250,100 +250,266 @@
     };
   }
 
-  /* ====== 完全复用【大话骰】程序化贴图与影棚环境 ====== */
+  /* ====== 迷幻霓虹夜景（Cyber-Neon Night City）程序化贴图与环境 ====== */
   function makeStudioBackdropTexture() {
     const THREE = window.THREE;
-    const size = 512;
+    const w = 512, h = 512;
     const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
+    c.width = w;
+    c.height = h;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#030c24';
-    ctx.fillRect(0, 0, size, size);
 
-    const grad = ctx.createRadialGradient(
-      size * 0.5, size * 0.44, size * 0.04,
-      size * 0.5, size * 0.48, size * 0.60
-    );
-    grad.addColorStop(0, '#123f9c');
-    grad.addColorStop(0.46, '#08205c');
-    grad.addColorStop(1, '#030c24');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+    // 深紫、暗蓝与青靛色交织的赛博夜幕
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0.0, '#050414');
+    bg.addColorStop(0.32, '#0d092b');
+    bg.addColorStop(0.62, '#141545');
+    bg.addColorStop(0.84, '#0c234d');
+    bg.addColorStop(1.0, '#06081a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // 远方柔和的霓虹紫/青靛天际泛光
+    const glowMagenta = ctx.createRadialGradient(w * 0.28, h * 0.68, 8, w * 0.28, h * 0.68, w * 0.48);
+    glowMagenta.addColorStop(0, 'rgba(217, 70, 239, 0.24)');
+    glowMagenta.addColorStop(0.5, 'rgba(126, 34, 206, 0.10)');
+    glowMagenta.addColorStop(1, 'rgba(126, 34, 206, 0)');
+    ctx.fillStyle = glowMagenta;
+    ctx.fillRect(0, 0, w, h);
+
+    const glowCyan = ctx.createRadialGradient(w * 0.74, h * 0.64, 10, w * 0.74, h * 0.64, w * 0.50);
+    glowCyan.addColorStop(0, 'rgba(34, 211, 238, 0.22)');
+    glowCyan.addColorStop(0.5, 'rgba(14, 116, 144, 0.09)');
+    glowCyan.addColorStop(1, 'rgba(14, 116, 144, 0)');
+    ctx.fillStyle = glowCyan;
+    ctx.fillRect(0, 0, w, h);
 
     const tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
     return tex;
   }
 
-  function makeVelvetTextures() {
+  // 科技感暗色黑曜石/金属发光圆台贴图（含未来感青蓝/粉紫发光刻度线与细微拉丝反光）
+  function makeCyberPedestalTextures() {
     const THREE = window.THREE;
     const size = 512;
+    const cx = size / 2;
+    const cy = size / 2;
+
     const cColor = document.createElement('canvas');
     cColor.width = size;
     cColor.height = size;
     const ctx = cColor.getContext('2d');
-    const colImg = ctx.createImageData(size, size);
-    const colData = colImg.data;
 
-    const cBump = document.createElement('canvas');
-    cBump.width = size;
-    cBump.height = size;
-    const bCtx = cBump.getContext('2d');
-    const bmpImg = bCtx.createImageData(size, size);
-    const bmpData = bmpImg.data;
+    // 深色磨砂黑曜石/枪灰金属径向基底
+    const baseGrad = ctx.createRadialGradient(cx, cy, size * 0.03, cx, cy, size * 0.5);
+    baseGrad.addColorStop(0.0, '#182038');
+    baseGrad.addColorStop(0.35, '#101528');
+    baseGrad.addColorStop(0.75, '#090c1a');
+    baseGrad.addColorStop(1.0, '#050712');
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, size, size);
 
-    let seed = 0x5f3759df;
-    let p = 0;
-    for (let y = 0; y < size; y++) {
-      const luster = Math.sin((y / size) * Math.PI * 2) * 3.5;
-      for (let x = 0; x < size; x++) {
-        seed ^= seed << 13;
-        seed ^= seed >>> 17;
-        seed ^= seed << 5;
-        const n = (seed >>> 0) / 4294967296;
-
-        const twill = (x + y) & 7;
-        const twillMod = twill < 2 ? 7.5 : (twill === 4 || twill === 5 ? -6.0 : 0);
-        const nap = Math.sin(x * 0.23 - y * 0.11) * 2.4;
-        const grain = (n - 0.5) * 24.0;
-        const delta = twillMod + nap + grain + luster;
-
-        const r = 12 + delta * 0.42;
-        const g = 47 + delta * 0.68;
-        const b = 122 + delta * 1.12;
-        colData[p] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
-        colData[p + 1] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
-        colData[p + 2] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
-        colData[p + 3] = 255;
-
-        let bv = 128 + twillMod * 3.8 + grain * 3.4;
-        bv = bv < 12 ? 12 : bv > 246 ? 246 : bv | 0;
-        bmpData[p] = bv;
-        bmpData[p + 1] = bv;
-        bmpData[p + 2] = bv;
-        bmpData[p + 3] = 255;
-        p += 4;
-      }
+    // 细微同心圆拉丝金属光泽纹理
+    ctx.lineWidth = 1;
+    for (let r = 8; r < size * 0.49; r += 3) {
+      const alpha = (r % 9 === 0) ? 0.045 : 0.022;
+      ctx.strokeStyle = (r % 6 === 0) ? `rgba(120, 210, 255, ${alpha})` : `rgba(255, 255, 255, ${alpha * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
-    ctx.putImageData(colImg, 0, 0);
-    bCtx.putImageData(bmpImg, 0, 0);
+    // 自发光贴图（未来感刻度环、细十字准星与角标）
+    const cEmissive = document.createElement('canvas');
+    cEmissive.width = size;
+    cEmissive.height = size;
+    const eCtx = cEmissive.getContext('2d');
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
 
-    const setup = (canvas, isSRGB) => {
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(6, 6);
-      tex.anisotropy = 8;
-      if (isSRGB) tex.encoding = THREE.sRGBEncoding;
-      return tex;
+    const drawTechOverlay = (g, isEmissive) => {
+      const cyan = isEmissive ? 'rgba(34, 243, 255, 0.72)' : 'rgba(56, 242, 255, 0.42)';
+      const cyanSoft = isEmissive ? 'rgba(34, 243, 255, 0.28)' : 'rgba(56, 242, 255, 0.18)';
+      const mag = isEmissive ? 'rgba(232, 69, 255, 0.64)' : 'rgba(232, 69, 255, 0.36)';
+
+      // 多层同心科技刻度环
+      const rings = [
+        { r: size * 0.10, col: cyan, lw: 1.8 },
+        { r: size * 0.19, col: mag, lw: 1.2 },
+        { r: size * 0.31, col: cyanSoft, lw: 1.2 },
+        { r: size * 0.43, col: cyan, lw: 1.6 },
+        { r: size * 0.475, col: mag, lw: 2.2 }
+      ];
+      rings.forEach((rg) => {
+        g.strokeStyle = rg.col;
+        g.lineWidth = rg.lw;
+        g.beginPath();
+        g.arc(cx, cy, rg.r, 0, Math.PI * 2);
+        g.stroke();
+      });
+
+      // 外圈未来感放射刻度线（每 5° 短刻度，每 30° 长刻度）
+      for (let deg = 0; deg < 360; deg += 5) {
+        const a = (deg * Math.PI) / 180;
+        const major = deg % 30 === 0;
+        const rIn = major ? size * 0.405 : size * 0.422;
+        const rOut = size * 0.448;
+        g.strokeStyle = major ? cyan : cyanSoft;
+        g.lineWidth = major ? 2.0 : 1.0;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
+        g.lineTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
+        g.stroke();
+      }
+
+      // 四向柔和中心准星射线
+      g.strokeStyle = cyanSoft;
+      g.lineWidth = 1.2;
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * (size * 0.12), cy + Math.sin(a) * (size * 0.12));
+        g.lineTo(cx + Math.cos(a) * (size * 0.39), cy + Math.sin(a) * (size * 0.39));
+        g.stroke();
+      }
     };
 
-    return {
-      map: setup(cColor, true),
-      bumpMap: setup(cBump, false)
+    drawTechOverlay(ctx, false);
+    drawTechOverlay(eCtx, true);
+
+    const map = new THREE.CanvasTexture(cColor);
+    map.encoding = THREE.sRGBEncoding;
+    map.anisotropy = 8;
+
+    const emissiveMap = new THREE.CanvasTexture(cEmissive);
+    emissiveMap.encoding = THREE.sRGBEncoding;
+    emissiveMap.anisotropy = 4;
+
+    return { map, emissiveMap };
+  }
+
+  // 360° 轻量化赛博霓虹夜景天际线贴图（柔和虚化 Bokeh 摩天大楼窗火 + 霓虹广告牌微光）
+  function makeCyberSkylineTexture() {
+    const THREE = window.THREE;
+    const w = 1024, h = 256;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+
+    // 底部地平线紫色/青色氛围薄雾
+    const haze = ctx.createLinearGradient(0, h * 0.32, 0, h);
+    haze.addColorStop(0, 'rgba(18, 12, 48, 0)');
+    haze.addColorStop(0.55, 'rgba(30, 16, 72, 0.42)');
+    haze.addColorStop(0.85, 'rgba(15, 38, 78, 0.72)');
+    haze.addColorStop(1.0, 'rgba(5, 7, 20, 0.96)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, w, h);
+
+    // 确定性伪随机，保证建筑轮廓美观自然
+    let seed = 0x2f6e2b1;
+    const rand = () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) / 4294967296;
     };
+
+    // 远层剪影摩天楼（更暗更朦胧，形成景深）
+    let x = 0;
+    while (x < w) {
+      const bw = 16 + Math.floor(rand() * 28);
+      const bh = 48 + Math.floor(rand() * 108);
+      const by = h - bh;
+      ctx.fillStyle = 'rgba(13, 14, 40, 0.85)';
+      ctx.fillRect(x, by, bw - 2, bh);
+      // 极淡的远楼顶灯
+      if (rand() > 0.55) {
+        const ledCol = rand() > 0.5 ? 'rgba(56, 242, 255, 0.45)' : 'rgba(232, 69, 255, 0.45)';
+        ctx.fillStyle = ledCol;
+        ctx.fillRect(x + 2, by + 2, bw - 6, 2);
+      }
+      x += bw + Math.floor(rand() * 6);
+    }
+
+    // 近层剪影摩天楼 + 柔和虚化窗火 & 霓虹广告牌微光
+    const winColors = [
+      'rgba(103, 232, 249, 0.65)',
+      'rgba(240, 171, 252, 0.58)',
+      'rgba(253, 224, 150, 0.52)',
+      'rgba(147, 197, 253, 0.56)'
+    ];
+    x = 4;
+    while (x < w) {
+      const bw = 20 + Math.floor(rand() * 34);
+      const bh = 36 + Math.floor(rand() * 94);
+      const by = h - bh;
+      ctx.fillStyle = 'rgba(7, 9, 24, 0.94)';
+      ctx.fillRect(x, by, bw - 2, bh);
+
+      // 细微发光窗格
+      for (let wy = by + 8; wy < h - 10; wy += 7) {
+        for (let wx = x + 4; wx < x + bw - 6; wx += 6) {
+          if (rand() > 0.62) {
+            ctx.fillStyle = winColors[Math.floor(rand() * winColors.length)];
+            ctx.fillRect(wx, wy, 3, 3);
+          }
+        }
+      }
+
+      // 柔和霓虹广告牌微光（带径向晕染，模拟长焦景深 Bokeh）
+      if (rand() > 0.48) {
+        const isCyan = rand() > 0.48;
+        const bx = x + bw * 0.5;
+        const bby = by + 14 + rand() * Math.max(12, bh * 0.45);
+        const br = 12 + rand() * 16;
+        const rg = ctx.createRadialGradient(bx, bby, 1, bx, bby, br);
+        if (isCyan) {
+          rg.addColorStop(0, 'rgba(34, 243, 255, 0.55)');
+          rg.addColorStop(0.45, 'rgba(14, 165, 233, 0.20)');
+          rg.addColorStop(1, 'rgba(14, 165, 233, 0)');
+        } else {
+          rg.addColorStop(0, 'rgba(244, 114, 182, 0.55)');
+          rg.addColorStop(0.45, 'rgba(192, 38, 211, 0.20)');
+          rg.addColorStop(1, 'rgba(192, 38, 211, 0)');
+        }
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(bx, bby, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      x += bw + Math.floor(rand() * 10);
+    }
+
+    // 散景虚化霓虹光斑（Bokeh 氛围光球）
+    for (let i = 0; i < 42; i++) {
+      const bx = rand() * w;
+      const by = h * 0.44 + rand() * (h * 0.50);
+      const br = 5 + rand() * 14;
+      const palette = [
+        ['rgba(56, 242, 255, 0.34)', 'rgba(56, 242, 255, 0)'],
+        ['rgba(232, 69, 255, 0.30)', 'rgba(232, 69, 255, 0)'],
+        ['rgba(167, 139, 250, 0.28)', 'rgba(167, 139, 250, 0)'],
+        ['rgba(251, 191, 36, 0.24)', 'rgba(251, 191, 36, 0)']
+      ];
+      const pal = palette[i % palette.length];
+      const bg2 = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+      bg2.addColorStop(0, pal[0]);
+      bg2.addColorStop(0.6, pal[0].replace(/0\.\d+\)/, '0.10)'));
+      bg2.addColorStop(1, pal[1]);
+      ctx.fillStyle = bg2;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
   }
 
   function makeTableVignetteTexture() {
@@ -394,9 +560,9 @@
     c.height = size;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
-    g.addColorStop(0, 'rgba(255, 238, 192, 1)');
-    g.addColorStop(0.35, 'rgba(240, 200, 117, 0.45)');
-    g.addColorStop(1, 'rgba(240, 200, 117, 0)');
+    g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    g.addColorStop(0.35, 'rgba(210, 235, 255, 0.50)');
+    g.addColorStop(1, 'rgba(180, 220, 255, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
     const tex = new THREE.CanvasTexture(c);
@@ -621,7 +787,7 @@
     pmrem.compileEquirectangularShader();
 
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x141b2b);
+    envScene.background = new THREE.Color(0x12102c);
 
     const addStrip = (w, h, r, g, b, pos, lookAt) => {
       const col = new THREE.Color();
@@ -633,14 +799,15 @@
       envScene.add(mesh);
     };
 
-    addStrip(26, 26, 0.05, 0.11, 0.26, [0, -10, 0], [0, 0, 0]);
-    addStrip(13, 2.2, 10, 9.9, 9.7, [-4.8, 11.2, 2.6], [0, 0.8, 0]);
-    addStrip(2.4, 13, 10, 9.9, 9.7, [-10.8, 4.2, 4.8], [0, 1.2, 0]);
-    addStrip(11, 2.0, 9.5, 9.5, 9.6, [-2.2, 10.4, -9.5], [0, 1.2, 0]);
-    const negCol = new THREE.Color(0x0d1322).convertSRGBToLinear();
-    addStrip(22, 20, negCol.r, negCol.g, negCol.b, [9.0, 2.8, 1.0], [0, 1.2, 0]);
+    // 底部暗紫青反光 + 顶部纯净暖白主柔光箱 + 左右冷青/粉紫赛博霓虹轮廓灯带
+    addStrip(26, 26, 0.06, 0.08, 0.22, [0, -10, 0], [0, 0, 0]);
+    addStrip(13, 2.4, 9.6, 9.2, 8.8, [-4.8, 11.2, 2.6], [0, 0.8, 0]);
+    addStrip(2.6, 13, 9.8, 8.6, 7.6, [-10.8, 4.4, 4.8], [0, 1.2, 0]);
+    addStrip(11, 2.4, 1.4, 7.6, 9.8, [7.2, 7.4, -7.8], [0, 1.2, 0]);
+    addStrip(9.5, 2.2, 8.2, 1.8, 7.8, [-6.5, 5.2, -9.2], [0, 1.2, 0]);
+    addStrip(18, 14, 0.08, 0.16, 0.34, [9.2, 2.4, 2.2], [0, 1.2, 0]);
 
-    const rt = pmrem.fromScene(envScene, 0.015);
+    const rt = pmrem.fromScene(envScene, 0.018);
     pmrem.dispose();
     return rt.texture;
   }
@@ -699,7 +866,7 @@
       this.renderer.toneMappingExposure = 1.02;
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.VSMShadowMap;
-      this.renderer.setClearColor(0x030d28, 1);
+      this.renderer.setClearColor(0x090b22, 1);
 
       this.mountEl.innerHTML = '';
       this.mountEl.appendChild(this.renderer.domElement);
@@ -713,7 +880,7 @@
 
       this.scene = new THREE.Scene();
       this.scene.background = makeStudioBackdropTexture();
-      this.scene.fog = new THREE.FogExp2(0x030d28, 0.022);
+      this.scene.fog = new THREE.FogExp2(0x090b22, 0.017);
       this.scene.environment = buildStudioEnvironment(this.renderer);
 
       this.camera = new THREE.PerspectiveCamera(35, 1, 0.1, 120);
@@ -730,6 +897,7 @@
       });
 
       this.buildLights();
+      this.buildNeonSkyline();
       this.buildGoldDust();
       this.buildTable();
       this.onProgress(75);
@@ -742,13 +910,18 @@
 
     buildLights() {
       const THREE = window.THREE;
-      // 继承【大话骰】三点影棚高反差光影布局
-      const hemi = new THREE.HemisphereLight(0xffffff, 0x9ab0d4, 0.34);
+      // 迷幻霓虹夜景光照：深紫蓝环境光 + 暖调侧主光 + 冷青蓝逆光 + 粉紫辅轮廓光
+      const amb = new THREE.AmbientLight(0x3a2e6e, 0.52);
+      this.ambientLight = amb;
+      this.scene.add(amb);
+
+      const hemi = new THREE.HemisphereLight(0x88d8ff, 0x3b1558, 0.48);
       this.hemiLight = hemi;
       this.scene.add(hemi);
 
-      const key = new THREE.DirectionalLight(0xfffdf9, 2.45);
-      key.position.set(-9.2, 7.2, 3.8);
+      // 暖调侧主光（凸显 19 种骰子本色与立体明暗，绝不发黑）
+      const key = new THREE.DirectionalLight(0xffe9cf, 2.35);
+      key.position.set(-8.8, 7.6, 4.2);
       key.castShadow = true;
       key.shadow.mapSize.set(2048, 2048);
       key.shadow.camera.near = 1.5;
@@ -767,33 +940,71 @@
       this.scene.add(key);
       this.scene.add(key.target);
 
-      const spot = new THREE.SpotLight(0xfff6ec, 0.16, 40, Math.PI / 4.2, 0.82, 1.35);
-      spot.position.set(-4.6, 12.8, 3.0);
+      // 顶部柔和补光，确保塔顶朝上点数清晰锐利
+      const spot = new THREE.SpotLight(0xf5f0ff, 0.24, 42, Math.PI / 4.0, 0.82, 1.35);
+      spot.position.set(-4.2, 12.8, 3.0);
       spot.target.position.set(0, 0.6, 0);
       this.spotLight = spot;
       this.scene.add(spot);
       this.scene.add(spot.target);
 
-      const rim = new THREE.DirectionalLight(0xfff0dc, 0.28);
-      rim.position.set(-6.8, 5.2, -5.0);
+      // 冷调青蓝逆光（勾勒骰子倒角与点数凹槽边缘的赛博霓虹高光轮廓）
+      const rim = new THREE.DirectionalLight(0x38e8ff, 1.05);
+      rim.position.set(6.5, 5.4, -6.2);
       this.rimLight = rim;
       this.scene.add(rim);
+
+      // 柔和粉紫侧逆光（与青蓝交织出冷暖赛博层次）
+      const magRim = new THREE.DirectionalLight(0xe845ff, 0.55);
+      magRim.position.set(-5.8, 3.8, -6.8);
+      this.magentaRimLight = magRim;
+      this.scene.add(magRim);
+    }
+
+    buildNeonSkyline() {
+      const THREE = window.THREE;
+      // 360° 轻量级虚化霓虹都市天际线圆柱环（单 Draw Call，稳 60 帧）
+      const skyTex = makeCyberSkylineTexture();
+      this._neonSkylineMat = new THREE.MeshBasicMaterial({
+        map: skyTex,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false
+      });
+      const cylGeo = new THREE.CylinderGeometry(42, 42, 24, 40, 1, true);
+      this._neonSkylineMesh = new THREE.Mesh(cylGeo, this._neonSkylineMat);
+      this._neonSkylineMesh.position.y = 4.2;
+      this._neonSkylineMesh.renderOrder = -6;
+      this.scene.add(this._neonSkylineMesh);
     }
 
     buildGoldDust() {
       const THREE = window.THREE;
-      const count = 36;
+      // 空气中极微弱的赛博霓虹微光尘埃（青蓝 / 粉紫 / 淡薰衣草）
+      const count = 42;
       const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const dustPal = [
+        [0.22, 0.92, 1.0],
+        [0.95, 0.42, 0.92],
+        [0.76, 0.72, 1.0]
+      ];
       this.dustMeta = [];
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const r = 1.2 + Math.random() * 4.0;
+        const r = 1.4 + Math.random() * 4.6;
         const x = Math.cos(angle) * r;
-        const y = 0.5 + Math.random() * 8.0;
+        const y = 0.5 + Math.random() * 8.5;
         const z = Math.sin(angle) * r;
         positions[i * 3] = x;
         positions[i * 3 + 1] = y;
         positions[i * 3 + 2] = z;
+        const dc = dustPal[i % dustPal.length];
+        colors[i * 3] = dc[0];
+        colors[i * 3 + 1] = dc[1];
+        colors[i * 3 + 2] = dc[2];
         this.dustMeta.push({
           bx: x, by: y, bz: z,
           phase: Math.random() * Math.PI * 2,
@@ -803,12 +1014,13 @@
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       const mat = new THREE.PointsMaterial({
         map: makeGoldDustTexture(),
-        color: new THREE.Color(0xf0c875).convertSRGBToLinear(),
-        size: 0.16,
+        vertexColors: true,
+        size: 0.17,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.34,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       });
@@ -818,15 +1030,18 @@
 
     buildTable() {
       const THREE = window.THREE;
-      const { map: velvetMap, bumpMap: velvetBump } = makeVelvetTextures();
+      // 科技感暗色黑曜石/金属发光圆台（带未来感刻度线、微弱彩色反光与柔和阴影）
+      const { map: pedMap, emissiveMap: pedEmissive } = makeCyberPedestalTextures();
       const tableMat = new THREE.MeshPhysicalMaterial({
-        map: velvetMap,
-        bumpMap: velvetBump,
-        bumpScale: 0.018,
-        roughness: 0.92,
-        metalness: 0.0,
-        sheen: new THREE.Color(0x3f82ff).convertSRGBToLinear().multiplyScalar(0.5),
-        envMapIntensity: 0.22
+        map: pedMap,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: pedEmissive,
+        emissiveIntensity: 0.85,
+        roughness: 0.24,
+        metalness: 0.42,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.14,
+        envMapIntensity: 1.35
       });
       const tableMesh = new THREE.Mesh(new THREE.CircleGeometry(10.5, 72), tableMat);
       tableMesh.rotation.x = -Math.PI / 2;
@@ -837,6 +1052,7 @@
       const vignetteMat = new THREE.MeshBasicMaterial({
         map: makeTableVignetteTexture(),
         transparent: true,
+        opacity: 0.72,
         depthWrite: false
       });
       const vignetteMesh = new THREE.Mesh(new THREE.CircleGeometry(10.5, 72), vignetteMat);
@@ -844,67 +1060,68 @@
       vignetteMesh.position.y = 0.002;
       this.scene.add(vignetteMesh);
 
-      const walnutMat = new THREE.MeshPhysicalMaterial({
-        map: makeWalnutTexture(),
-        color: new THREE.Color(0x522a16).convertSRGBToLinear(),
-        roughness: 0.32,
-        metalness: 0.04,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.14,
-        envMapIntensity: 0.62
+      // 深色黑曜石金属外边框（取代原胡桃木桌沿）
+      const obsidianRimMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0x11172a).convertSRGBToLinear(),
+        roughness: 0.26,
+        metalness: 0.78,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.12,
+        envMapIntensity: 1.25
       });
-      const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(10.72, 0.42, 24, 96), walnutMat);
+      const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(10.72, 0.38, 20, 96), obsidianRimMat);
       rimMesh.rotation.x = Math.PI / 2;
-      rimMesh.position.y = 0.06;
+      rimMesh.position.y = 0.04;
       rimMesh.receiveShadow = true;
       this.scene.add(rimMesh);
 
-      const seamShadow = new THREE.Mesh(
-        new THREE.RingGeometry(9.95, 10.35, 72),
-        new THREE.MeshBasicMaterial({
-          color: 0x020714,
-          transparent: true,
-          opacity: 0.38,
-          depthWrite: false
-        })
-      );
-      seamShadow.rotation.x = -Math.PI / 2;
-      seamShadow.position.y = 0.005;
-      this.scene.add(seamShadow);
+      // 边缘呼吸霓虹 LED 灯带（外圈青蓝 Cyan + 内圈粉紫 Magenta）
+      this._neonCyanLedMat = new THREE.MeshBasicMaterial({
+        color: 0x22f3ff,
+        transparent: true,
+        opacity: 0.92
+      });
+      const cyanLedRing = new THREE.Mesh(new THREE.TorusGeometry(10.42, 0.062, 12, 96), this._neonCyanLedMat);
+      cyanLedRing.rotation.x = Math.PI / 2;
+      cyanLedRing.position.y = 0.08;
+      this.scene.add(cyanLedRing);
 
-      const goldTrim = new THREE.Mesh(new THREE.TorusGeometry(10.32, 0.055, 16, 96), this.goldMat);
-      goldTrim.rotation.x = Math.PI / 2;
-      goldTrim.position.y = 0.08;
-      this.scene.add(goldTrim);
+      this._neonMagLedMat = new THREE.MeshBasicMaterial({
+        color: 0xe845ff,
+        transparent: true,
+        opacity: 0.76
+      });
+      const magLedRing = new THREE.Mesh(new THREE.TorusGeometry(10.18, 0.036, 12, 96), this._neonMagLedMat);
+      magLedRing.rotation.x = Math.PI / 2;
+      magLedRing.position.y = 0.04;
+      this.scene.add(magLedRing);
     }
 
-    // 桌面中央极其克制的香槟金落点基准细环，烘托叠塔仪式感
+    // 圆台中央霓虹青蓝/粉紫落点基准光环，烘托未来露台叠塔仪式感
     buildBasePad() {
       const THREE = window.THREE;
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.86, 0.895, 64),
-        new THREE.MeshBasicMaterial({
-          color: 0xf0c875,
-          transparent: true,
-          opacity: 0.28,
-          depthWrite: false
-        })
-      );
+      this._basePadInnerMat = new THREE.MeshBasicMaterial({
+        color: 0x22f3ff,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.84, 0.89, 64), this._basePadInnerMat);
       ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.004;
+      ring.position.y = 0.005;
       this.scene.add(ring);
 
-      const outerRing = new THREE.Mesh(
-        new THREE.RingGeometry(1.56, 1.575, 64),
-        new THREE.MeshBasicMaterial({
-          color: 0xf0c875,
-          transparent: true,
-          opacity: 0.14,
-          depthWrite: false
-        })
-      );
+      this._basePadOuterMat = new THREE.MeshBasicMaterial({
+        color: 0xe845ff,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const outerRing = new THREE.Mesh(new THREE.RingGeometry(1.54, 1.575, 64), this._basePadOuterMat);
       outerRing.rotation.x = -Math.PI / 2;
-      outerRing.position.y = 0.004;
+      outerRing.position.y = 0.005;
       this.scene.add(outerRing);
     }
 
@@ -1969,14 +2186,14 @@
       const tCloud = THREE.MathUtils.clamp((lv - 13.0) / 2.2, 0, 1);
       const tSpace = THREE.MathUtils.clamp((lv - 21.0) / 2.2, 0, 1);
 
-      // 1) 天空渐变球壳（跟随相机中心）
+      // 1) 天空渐变球壳（跟随相机中心：7~13层穿透霓虹高空 → 14~21层霓虹紫红金橙云海晚霞 → 22层+深空星河）
       this._skyDome.position.set(0, this.camLookY, 0);
       this._skyDome.visible = tCity > 0.01;
       if (this._skyDome.visible) {
         this._skyMat.opacity = tCity;
-        const cTop = new THREE.Color(0x040b24).lerp(new THREE.Color(0x281548), tCloud).lerp(new THREE.Color(0x02030b), tSpace);
-        const cMid = new THREE.Color(0x0d1c48).lerp(new THREE.Color(0xb8445c), tCloud).lerp(new THREE.Color(0x070c22), tSpace);
-        const cBot = new THREE.Color(0x162552).lerp(new THREE.Color(0xf6a252), tCloud).lerp(new THREE.Color(0x0a1c42), tSpace);
+        const cTop = new THREE.Color(0x060418).lerp(new THREE.Color(0x321254), tCloud).lerp(new THREE.Color(0x02030b), tSpace);
+        const cMid = new THREE.Color(0x131144).lerp(new THREE.Color(0xc83c78), tCloud).lerp(new THREE.Color(0x070c22), tSpace);
+        const cBot = new THREE.Color(0x0e2a54).lerp(new THREE.Color(0xf79d52), tCloud).lerp(new THREE.Color(0x0a1c42), tSpace);
         const pos = this._skyDome.geometry.attributes.position;
         const col = this._skyDome.geometry.attributes.color;
         const tmp = this._altTmpCol || (this._altTmpCol = new THREE.Color());
@@ -1989,25 +2206,35 @@
         col.needsUpdate = true;
       }
 
-      // 2) 雾效与主光/环境光平滑插值（若正在高空失重，保留失重太空覆盖）
+      // 1b) 初始 1~6 层霓虹都市天际线随攀升平滑下沉，冲入云海后渐隐
+      if (this._neonSkylineMesh && this._neonSkylineMat) {
+        const skyAlpha = 1 - tCloud;
+        this._neonSkylineMesh.visible = skyAlpha > 0.02;
+        if (this._neonSkylineMesh.visible) {
+          this._neonSkylineMesh.position.y = 4.2 + this.camLookY * 0.42 - tCity * 3.8;
+          this._neonSkylineMat.opacity = 0.92 * skyAlpha;
+        }
+      }
+
+      // 2) 雾效与主光/环境光平滑插值（衔接 1~6 层霓虹夜景 → 高空 → 霓虹云海 → 太空）
       const zeroGActive = this._zeroGInit && this._zeroGCur > 0.05;
       if (this.scene.fog && !zeroGActive) {
-        const fogCol = new THREE.Color(0x030d28)
-          .lerp(new THREE.Color(0x071436), tCity)
-          .lerp(new THREE.Color(0x5c2c3e), tCloud)
+        const fogCol = new THREE.Color(0x090b22)
+          .lerp(new THREE.Color(0x0a1338), tCity)
+          .lerp(new THREE.Color(0x5a2448), tCloud)
           .lerp(new THREE.Color(0x02030c), tSpace);
         this.scene.fog.color.copy(fogCol);
-        this.scene.fog.density = THREE.MathUtils.lerp(0.022, 0.016, tCity) * (1 - tSpace * 0.65);
+        this.scene.fog.density = THREE.MathUtils.lerp(0.017, 0.014, tCity) * (1 - tSpace * 0.65);
       }
       if (this.keyLight) {
-        const keyCol = new THREE.Color(0xfffdf9)
+        const keyCol = new THREE.Color(0xffe9cf)
           .lerp(new THREE.Color(0xeef5ff), tCity)
-          .lerp(new THREE.Color(0xffdcb0), tCloud)
+          .lerp(new THREE.Color(0xffd2b8), tCloud)
           .lerp(new THREE.Color(0xdbeafe), tSpace);
         this.keyLight.color.copy(keyCol);
       }
       if (this.hemiLight) {
-        this.hemiLight.intensity = THREE.MathUtils.lerp(0.34, 0.42, tCloud) * (1 - tSpace * 0.15);
+        this.hemiLight.intensity = THREE.MathUtils.lerp(0.48, 0.54, tCloud) * (1 - tSpace * 0.18);
       }
 
       // 3) 霓虹都市远景（7~13层最显眼，进云海后渐隐）
@@ -2955,6 +3182,13 @@
         this.goldDust.geometry.attributes.position.needsUpdate = true;
       }
 
+      // 2b. 圆台边缘霓虹 LED 灯带与中心光环柔和呼吸脉冲
+      const neonPulse = 0.5 + 0.5 * Math.sin(this.time * 1.9);
+      if (this._neonCyanLedMat) this._neonCyanLedMat.opacity = 0.72 + neonPulse * 0.26;
+      if (this._neonMagLedMat) this._neonMagLedMat.opacity = 0.58 + (1 - neonPulse) * 0.28;
+      if (this._basePadInnerMat) this._basePadInnerMat.opacity = 0.30 + neonPulse * 0.18;
+      if (this._basePadOuterMat) this._basePadOuterMat.opacity = 0.18 + (1 - neonPulse) * 0.14;
+
       // 3. 相机平滑阻尼追踪（环绕旋转 + 随塔抬升）
       const alpha = 1 - Math.exp(-8.5 * dt);
       this.orbitYaw = lerp(this.orbitYaw, this.targetOrbitYaw, alpha);
@@ -3071,9 +3305,9 @@
       if (this._boltInit) {
         this._stormDarkCur += (this._stormDarkTarget - this._stormDarkCur) * (1 - Math.exp(-4.5 * dt));
         if (this._stormDarkCur > 0.02 && this.keyLight) {
-          this.keyLight.intensity = 2.45 * (1 - this._stormDarkCur * 0.48);
-        } else if (this.keyLight && this.keyLight.intensity < 2.44) {
-          this.keyLight.intensity = 2.45;
+          this.keyLight.intensity = 2.35 * (1 - this._stormDarkCur * 0.48);
+        } else if (this.keyLight && this.keyLight.intensity < 2.34) {
+          this.keyLight.intensity = 2.35;
         }
         if (this._boltAnim) {
           this._boltAnim.t += dt;
@@ -3093,7 +3327,7 @@
       // 主光与阴影正交框跟随塔高平滑上移，保证高塔顶部与底座阴影始终清晰锐利
       const focusY = Math.max(0, this.camLookY - 0.85);
       this.keyLightTarget.position.set(0, focusY, 0);
-      this.keyLight.position.set(-9.2, 7.2 + focusY, 3.8);
+      this.keyLight.position.set(-8.8, 7.6 + focusY, 4.2);
       const desiredSc = clamp(6.2 + focusY * 0.85, 6.2, this.isOverviewMode ? 16.0 : 14.0);
       if (Math.abs(this.keyLight.shadow.camera.right - desiredSc) > 0.15) {
         this.keyLight.shadow.camera.left = -desiredSc;

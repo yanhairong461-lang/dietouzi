@@ -766,6 +766,36 @@
       });
     }
 
+    // 飞碟来袭科幻预警音效（双波段颤音）
+    ufoAlertSound() {
+      if (this.muted) return;
+      const ctx = this.ensureReadyCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.linearRampToValueAtTime(760, now + 0.45);
+      osc.frequency.linearRampToValueAtTime(480, now + 0.9);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(11, now);
+      lfoG.gain.setValueAtTime(55, now);
+      lfo.connect(lfoG);
+      lfoG.connect(osc.frequency);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.095 * this.voiceDuck, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.92);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + 0.96);
+      lfo.stop(now + 0.96);
+    }
+
     // 子弹时间低沉心跳音效（双搏动 lub-dub）
     heartbeatSound() {
       if (this.muted) return;

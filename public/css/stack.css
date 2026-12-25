@@ -1576,6 +1576,13 @@ button.room-pill:active {
   box-shadow: var(--glass-highlight), 0 0 16px rgba(240, 200, 117, 0.32), 0 6px 20px rgba(0, 0, 0, 0.42);
 }
 
+.btn-mode-toggle.is-turntable {
+  color: #e0f8ff;
+  border-color: rgba(56, 242, 255, 0.92);
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.38) 0%, rgba(30, 27, 75, 0.92) 100%);
+  box-shadow: var(--glass-highlight), 0 0 18px rgba(56, 242, 255, 0.42), 0 6px 20px rgba(0, 0, 0, 0.44);
+}
+
 .btn-overview-toggle.is-active {
   color: var(--gold-bright);
   border-color: rgba(242, 220, 166, 0.92);
@@ -2087,6 +2094,40 @@ button.room-pill:active {
 .devil-btn-accept:active,
 .devil-btn-decline:active {
   transform: scale(0.95);
+}
+
+/* ====== 高空 UFO 来袭边缘红色闪烁预警箭头 ====== */
+.ufo-warn-arrow {
+  position: fixed;
+  top: 34%;
+  z-index: 30;
+  pointer-events: none;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(185, 28, 28, 0.94), rgba(220, 38, 38, 0.90));
+  border: 1.5px solid rgba(254, 202, 202, 0.95);
+  color: #fff5f5;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.78);
+  animation: ufoBlink 0.32s ease-in-out infinite alternate;
+}
+
+.ufo-warn-arrow.from-left {
+  left: 10px;
+  right: auto;
+}
+
+.ufo-warn-arrow.from-right {
+  right: 10px;
+  left: auto;
+}
+
+@keyframes ufoBlink {
+  0% { opacity: 0.55; transform: scale(0.96); }
+  100% { opacity: 1; transform: scale(1.04); }
 }
 
 /* ====== 底部固定材质状态栏 ====== */

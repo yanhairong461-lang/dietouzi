@@ -280,6 +280,8 @@
     devilModalOpen: false,
     devilContract: null, // { active, done, total }
     lastDevilContractLayer: 0,
+    ufoCooldown: 18,
+    ufoEvent: null, // { phase: 'warn'|'fly'|'crash', elapsed, fromLeft, x, y, z, dirX, dirZ, vy, hit }
     pendingWildWind: null,
     pendingForceHeavyIron: false,
     windDelayTimer: null
@@ -735,8 +737,133 @@
     if (bp) bp.classList.add('hidden');
   }
 
+  function clearUfoEvent() {
+    state.ufoEvent = null;
+    const arrow = $('ufo-warn-arrow');
+    if (arrow) arrow.classList.add('hidden');
+    if (scene3d) scene3d.setUfoTransform(false);
+  }
+
+  function updateUfoEvent(dt) {
+    if (!isWildLikeMode() || !state.isAuthority || state.devilModalOpen) {
+      if (state.ufoEvent) clearUfoEvent();
+      return;
+    }
+    if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER' || state.phase === 'WAITING_ROOM') {
+      if (state.ufoEvent) clearUfoEvent();
+      return;
+    }
+    const layers = state.stackedValues.length;
+    if (layers < 12) return;
+
+    if (!state.ufoEvent) {
+      state.ufoCooldown -= dt;
+      if (state.ufoCooldown <= 0) {
+        state.ufoCooldown = 15 + Math.random() * 10;
+        const fromLeft = Math.random() < 0.5;
+        const yaw = scene3d ? scene3d.orbitYaw : 0.32;
+        const rightX = Math.cos(yaw);
+        const rightZ = -Math.sin(yaw);
+        const sign = fromLeft ? 1 : -1;
+        const topY = physics ? physics.getTowerTopY() : 11.5;
+        const tc = physics ? physics.getTowerCenterXZ() : { x: 0, z: 0 };
+        state.ufoEvent = {
+          phase: 'warn',
+          elapsed: 0,
+          fromLeft,
+          anchorX: tc.x,
+          anchorZ: tc.z,
+          y: topY + 0.48,
+          dirX: rightX * sign,
+          dirZ: rightZ * sign,
+          travel: -4.2,
+          speed: 2.45,
+          x: tc.x - rightX * sign * 4.2,
+          z: tc.z - rightZ * sign * 4.2,
+          vy: 0,
+          hit: false
+        };
+        const arrow = $('ufo-warn-arrow');
+        if (arrow) {
+          arrow.textContent = fromLeft ? '▶ 🛸 飞碟来袭！' : '🛸 飞碟来袭！ ◀';
+          arrow.classList.toggle('from-left', fromLeft);
+          arrow.classList.toggle('from-right', !fromLeft);
+          arrow.classList.remove('hidden');
+        }
+        window.DiceAudio.ufoAlertSound();
+      }
+      return;
+    }
+
+    const u = state.ufoEvent;
+    u.elapsed += dt;
+    if (u.phase === 'warn') {
+      if (u.elapsed >= 1.5) {
+        u.phase = 'fly';
+        u.elapsed = 0;
+        const arrow = $('ufo-warn-arrow');
+        if (arrow) arrow.classList.add('hidden');
+      }
+      return;
+    }
+
+    if (u.phase === 'fly') {
+      u.travel += u.speed * dt;
+      u.x = u.anchorX + u.dirX * u.travel;
+      u.z = u.anchorZ + u.dirZ * u.travel;
+      const bobY = u.y + Math.sin(u.elapsed * 7.5) * 0.06;
+      if (scene3d) scene3d.setUfoTransform(true, { x: u.x, y: bobY, z: u.z }, 0);
+
+      if (!u.hit && state.currentDropEntry && state.currentDropEntry.body && (state.phase === 'DROPPING' || state.phase === 'BREATH_CHECK')) {
+        const dp = state.currentDropEntry.body.translation();
+        const dxz = Math.hypot(dp.x - u.x, dp.z - u.z);
+        const dy = Math.abs(dp.y - bobY);
+        if (dxz < 0.88 && dy < 0.56) {
+          u.hit = true;
+          const isIron = state.currentDropEntry.config && state.currentDropEntry.config.id === 'heavy_iron';
+          if (isIron) {
+            u.phase = 'crash';
+            u.elapsed = 0;
+            u.vy = -1.8;
+            if (scene3d) scene3d.triggerUfoCrashFx({ x: u.x, y: bobY, z: u.z });
+            window.DiceAudio.bombExplodeSound();
+            window.DiceAudio.victoryChord();
+            addScore(400, { x: u.x, y: bobY, z: u.z });
+            spawnPraiseFloat('击落UFO +400!', 'record');
+            showToast('🛸💥 重铁击落飞碟！赏金 +400 分！');
+            updateHudUI();
+          } else {
+            const b = state.currentDropEntry.body;
+            const m = b.mass();
+            b.wakeUp();
+            b.applyImpulse({ x: u.dirX * 1.45 * m, y: 0.32 * m, z: u.dirZ * 1.45 * m }, true);
+            b.applyTorqueImpulse({ x: (Math.random() - 0.5) * 0.4, y: 0.3, z: (Math.random() - 0.5) * 0.4 }, true);
+            window.DiceAudio.electricZapSound();
+            showToast('🛸 哎呀！骰子被飞碟撞偏了！');
+          }
+        }
+      }
+
+      if (u.travel > 4.4) {
+        clearUfoEvent();
+      }
+      return;
+    }
+
+    if (u.phase === 'crash') {
+      u.vy -= 9.5 * dt;
+      u.x += u.dirX * 1.4 * dt;
+      u.z += u.dirZ * 1.4 * dt;
+      u.y += u.vy * dt;
+      if (scene3d) scene3d.setUfoTransform(true, { x: u.x, y: u.y, z: u.z }, u.elapsed * 9.0);
+      if (u.elapsed >= 0.85 || u.y < -1.0) {
+        clearUfoEvent();
+      }
+    }
+  }
+
   function maybeTriggerBulletTime() {
-    if (state.gameMode !== 'wild' || !state.isAuthority || state.bulletTime || state.devilModalOpen) return;
+    if (!isWildLikeMode() || !state.isAuthority || state.bulletTime || state.devilModalOpen) return;
     if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER' || state.phase === 'WAITING_ROOM') return;
     if (!physics || physics.zeroG) return;
     const layers = state.stackedValues.length;
@@ -876,16 +1003,24 @@
     pill.className = 'material-pill mat-' + id;
     pill.textContent = icon + ' ' + text;
   }
+  function isWildLikeMode(m = state.gameMode) {
+    return m === 'wild' || m === 'turntable';
+  }
+
   function updateModeToggleUI() {
     const btn = $('btn-mode-toggle');
     if (!btn) return;
     const isWild = state.gameMode === 'wild';
+    const isTurntable = state.gameMode === 'turntable';
     btn.classList.toggle('is-wild', isWild);
-    btn.textContent = isWild ? '✨ 百变危楼' : '🎲 经典模式';
+    btn.classList.toggle('is-turntable', isTurntable);
+    btn.textContent = isTurntable ? '🌀 魔鬼转盘' : (isWild ? '🏗️ 百变危楼' : '🎲 经典模式');
   }
 
   function toggleGameMode() {
-    const nextMode = state.gameMode === 'wild' ? 'classic' : 'wild';
+    const nextMode = state.gameMode === 'classic'
+      ? 'wild'
+      : (state.gameMode === 'wild' ? 'turntable' : 'classic');
     if (state.mode === 'online' && state.currentRoom && state.socket) {
       if (state.currentRoom.hostToken !== state.token) {
         showToast('仅房主可切换联机模式');
@@ -898,10 +1033,12 @@
     updateModeToggleUI();
     window.DiceAudio.tick();
     resetSoloGame();
-    if (nextMode === 'wild') {
-      showToast('已切换至「百变危楼」· 随机特殊材质 + 1/6点彩蛋');
+    if (nextMode === 'turntable') {
+      showToast('已切换至「🌀 魔鬼转盘（进阶）」· 旋转底座 + 每5层反向');
+    } else if (nextMode === 'wild') {
+      showToast('已切换至「🏗️ 百变危楼」· 19种特殊骰 + 奇遇事件');
     } else {
-      showToast('已切换至「经典模式」· 标准骨瓷手感');
+      showToast('已切换至「🎲 经典模式」· 标准骨瓷手感');
     }
   }
 
@@ -1111,7 +1248,7 @@
     const surfaceY = physics.getTowerTopY();
     const towerCenter = physics.getTowerCenterXZ();
     let cfgId = 'normal';
-    if (state.gameMode === 'wild') {
+    if (isWildLikeMode()) {
       const last1 = state.wildHistory.length ? state.wildHistory[state.wildHistory.length - 1] : null;
       const forbidIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
       if (state.devilContract && state.devilContract.active) {
@@ -1203,7 +1340,9 @@
     state.currentHoverSpec = matchPayload.hoverSpec || null;
 
     if (matchPayload.gameMode) {
-      state.gameMode = matchPayload.gameMode === 'wild' ? 'wild' : 'classic';
+      state.gameMode = matchPayload.gameMode === 'turntable' ? 'turntable' : (matchPayload.gameMode === 'wild' ? 'wild' : 'classic');
+      physics.setTurntableEnabled(state.gameMode === 'turntable');
+      if (scene3d) scene3d.setTurntableVisual(state.gameMode === 'turntable', physics.turntableAngle);
     }
     if (matchPayload.turnPhase === 'aiming' && matchPayload.hoverSpec) {
       const hs = matchPayload.hoverSpec;
@@ -1224,7 +1363,7 @@
       });
       scene3d.setTowerFocusHeight(state.prevDieTopY);
       state.phase = 'AIMING';
-      if (state.gameMode === 'wild' && matchPayload.windEvent) {
+      if (isWildLikeMode() && matchPayload.windEvent) {
         if (state.isAuthority) {
           scheduleWildWind(matchPayload.windEvent);
         } else {
@@ -1320,7 +1459,7 @@
 
   function fillResultCard(modeKey, culpritId) {
     const modeEl = $('sum-mode');
-    if (modeEl) modeEl.textContent = modeKey === 'wild' ? '百变危楼' : '经典模式';
+    if (modeEl) modeEl.textContent = modeKey === 'turntable' ? '魔鬼转盘' : (modeKey === 'wild' ? '百变危楼' : '经典模式');
     const cEl = $('gameover-culprit');
     if (cEl) cEl.textContent = '翻车元凶：' + (CULPRIT_TEXT[culpritId] || CULPRIT_TEXT.normal);
 
@@ -1347,6 +1486,7 @@
     state.culpritId = pickCulpritId();
     state.phase = 'COLLAPSING';
     cancelBulletTime();
+    clearUfoEvent();
     state.devilModalOpen = false;
     state.devilContract = null;
     state.pendingSuperBounceBonus = false;
@@ -1473,6 +1613,8 @@
     state.devilModalOpen = false;
     state.devilContract = null;
     state.pendingSuperBounceBonus = false;
+    state.ufoCooldown = 15 + Math.random() * 10;
+    clearUfoEvent();
     cancelBulletTime();
     const dModalReset = $('devil-contract-modal');
     if (dModalReset) dModalReset.classList.add('hidden');
@@ -1489,8 +1631,10 @@
     state.failReason = '';
     state.pendingWildWind = null;
     state.pendingForceHeavyIron = false;
+    physics.setTurntableEnabled(state.gameMode === 'turntable');
     physics.reset();
     scene3d.clearDynamicDice();
+    scene3d.setTurntableVisual(state.gameMode === 'turntable', 0);
     window.DiceAudio.tick();
     window.DiceAudio.playVoice('start');
     prepareSoloAim();
@@ -1606,8 +1750,12 @@
     }
     state.stackedValues.push(faceVal);
     const layers = state.stackedValues.length;
-    // 【百变危楼】单机点数 1/6 彩蛋
-    if (state.gameMode === 'wild') {
+    // 【百变危楼 / 魔鬼转盘】单机点数 1/6 彩蛋 + 转盘每 5 层反向
+    if (state.gameMode === 'turntable' && layers >= 5 && layers % 5 === 0) {
+      physics.reverseTurntable();
+      showToast('🔄 转盘反向！稳住重心！');
+    }
+    if (isWildLikeMode()) {
       if (faceVal === 1) {
         const ang = Math.random() * Math.PI * 2;
         state.pendingWildWind = {
@@ -1649,9 +1797,9 @@
         { peakTilt: state.roundPeakTilt, aligned: state.roundAligned, perfectTriggered }
       );
     }
-    // 每叠满 10 层（10、20、30…）在百变危楼模式弹出「恶魔契约」高空对赌（暂停物理与出牌）
+    // 每叠满 10 层（10、20、30…）在百变危楼/魔鬼转盘弹出「恶魔契约」高空对赌（暂停物理与出牌）
     if (
-      state.gameMode === 'wild' &&
+      isWildLikeMode() &&
       layers >= 10 &&
       layers % 10 === 0 &&
       state.lastDevilContractLayer !== layers &&
@@ -1678,9 +1826,9 @@
         showToast('⚡ 马达骰启动 2.5s 抗震测试！');
       }
     }
-    // 百变危楼第 8 层起：高空失重奇遇（22% 概率，间隔 >= 5 层，且场上无倒计时拆弹骰）
+    // 百变危楼/魔鬼转盘第 8 层起：高空失重奇遇（22% 概率，间隔 >= 5 层，且场上无倒计时拆弹骰）
     if (
-      state.gameMode === 'wild' &&
+      isWildLikeMode() &&
       layers >= 8 &&
       (layers - state.lastZeroGLayer) >= 5 &&
       !physics.getActiveBomb() &&
@@ -1787,9 +1935,9 @@
             openSoloGameOverModal();
           }
         }
-      } else if (state.phase === 'AIMING' && physics.diceEntries.length > 0) {
-        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达/高空失重/子弹时间）
-        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb() || physics.zeroG || state.bulletTime);
+      } else if (state.phase === 'AIMING' && (physics.diceEntries.length > 0 || physics.turntableEnabled)) {
+        // 瞄准期塔身依旧是真实动态物理：持续演算，重心越界会真实倾倒（含全景/拆弹/沙漏/马达/高空失重/子弹时间/魔鬼转盘）
+        const activeSpecial = !!(physics.activeShake || physics.activeWind || physics.activeMotor || physics.getActiveBomb() || physics.zeroG || state.bulletTime || physics.turntableEnabled);
         physics.step(physDt, { keepAwake: activeSpecial });
         scene3d.syncPhysicsMeshes();
         const aimStats = physics.getAllMotionStats();
@@ -1813,6 +1961,10 @@
       }
     }
 
+    if (physics && scene3d) {
+      scene3d.setTurntableVisual(physics.turntableEnabled, physics.turntableAngle);
+    }
+    updateUfoEvent(dt);
     scene3d.update(dt);
     updateTowerOverlayTags();
     requestAnimationFrame(frameLoop);
@@ -2001,9 +2153,13 @@
     });
 
     socket.on('game_mode_changed', (data) => {
-      state.gameMode = data && data.gameMode === 'wild' ? 'wild' : 'classic';
+      state.gameMode = data && data.gameMode === 'turntable'
+        ? 'turntable'
+        : (data && data.gameMode === 'wild' ? 'wild' : 'classic');
+      physics.setTurntableEnabled(state.gameMode === 'turntable');
+      if (scene3d) scene3d.setTurntableVisual(state.gameMode === 'turntable', 0);
       updateModeToggleUI();
-      showToast(state.gameMode === 'wild' ? '已切换至「百变危楼」模式' : '已切换至「经典模式」');
+      showToast(state.gameMode === 'turntable' ? '已切换至「🌀 魔鬼转盘」模式' : (state.gameMode === 'wild' ? '已切换至「🏗️ 百变危楼」模式' : '已切换至「🎲 经典模式」'));
     });
 
     socket.on('match_started', (m) => {

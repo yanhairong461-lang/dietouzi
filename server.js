@@ -307,7 +307,7 @@ function createHoverSpec(match, gameMode = 'classic') {
 
   if (!Array.isArray(match.wildHistory)) match.wildHistory = [];
   let configId = 'normal';
-  if (gameMode === 'wild') {
+  if (gameMode === 'wild' || gameMode === 'turntable') {
     const last1 = match.wildHistory.length ? match.wildHistory[match.wildHistory.length - 1] : null;
     const forbidForcedIron = last1 === 'bomb' || last1 === 'glass' || last1 === 'mini' || last1 === 'hourglass';
     if (match.forceNextConfigId && !(forbidForcedIron && (match.forceNextConfigId === 'heavy_iron' || match.forceNextConfigId === 'jumbo'))) {
@@ -596,7 +596,7 @@ io.on('connection', (socket) => {
     const room = {
       code,
       gameId: 'dicestack',
-      gameMode: payload.gameMode === 'wild' ? 'wild' : 'classic',
+      gameMode: payload.gameMode === 'turntable' ? 'turntable' : (payload.gameMode === 'wild' ? 'wild' : 'classic'),
       hostToken: user.token,
       status: 'waiting',
       bestLayers: 0,
@@ -735,10 +735,10 @@ io.on('connection', (socket) => {
       socket.emit('error_msg', { message: '只有房主可以切换游戏模式' });
       return;
     }
-    const nextMode = payload.mode === 'wild' ? 'wild' : 'classic';
+    const nextMode = payload.mode === 'turntable' ? 'turntable' : (payload.mode === 'wild' ? 'wild' : 'classic');
     room.gameMode = nextMode;
     room.lastActivity = Date.now();
-    const label = nextMode === 'wild' ? '百变危楼' : '经典模式';
+    const label = nextMode === 'turntable' ? '魔鬼转盘' : (nextMode === 'wild' ? '百变危楼' : '经典模式');
     pushChat(room, { text: `🔀 房主已切换为「${label}」`, system: true });
     io.to(room.code).emit('game_mode_changed', { gameMode: nextMode });
     if (room.status === 'playing' || room.status === 'finished') {
@@ -937,7 +937,7 @@ io.on('connection', (socket) => {
       winnerToken: winnerSeat ? winnerSeat.token : '',
       winnerName: winnerSeat ? winnerSeat.name : '',
       reason,
-      gameMode: room.gameMode === 'wild' ? 'wild' : 'classic',
+      gameMode: room.gameMode === 'turntable' ? 'turntable' : (room.gameMode === 'wild' ? 'wild' : 'classic'),
       culpritId: sanitizeText(payload.culpritId || 'normal', 20),
       layers: m.stackedValues.length,
       bestLayers: room.bestLayers || 0,

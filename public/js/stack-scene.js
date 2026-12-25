@@ -1779,6 +1779,154 @@
       this._emitFx(pos.x, pos.y + 0.1, pos.z, 10, { color: [1.0, 0.82, 0.36], speed: 0.8, up: 0.9, life: 0.95, grav: -0.35 });
     }
 
+    // ====== 魔鬼转盘 3D 发光刻度圆盘 ======
+    _ensureTurntableDisc() {
+      if (this._turntableDisc) return;
+      const THREE = window.THREE;
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const g = c.getContext('2d');
+      const cx = 256, cy = 256;
+      const grad = g.createRadialGradient(cx, cy, 20, cx, cy, 248);
+      grad.addColorStop(0, '#102448');
+      grad.addColorStop(0.65, '#0b1834');
+      grad.addColorStop(0.92, '#1d325e');
+      grad.addColorStop(1, '#38bdf8');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(cx, cy, 248, 0, Math.PI * 2);
+      g.fill();
+
+      // 同心发光轨道与 24 个旋转刻度
+      g.strokeStyle = 'rgba(242, 220, 166, 0.55)';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(cx, cy, 228, 0, Math.PI * 2);
+      g.stroke();
+      g.strokeStyle = 'rgba(56, 242, 255, 0.45)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(cx, cy, 148, 0, Math.PI * 2);
+      g.stroke();
+
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const inner = i % 6 === 0 ? 182 : 204;
+        g.strokeStyle = i % 6 === 0 ? '#38f2ff' : 'rgba(242, 220, 166, 0.72)';
+        g.lineWidth = i % 6 === 0 ? 5 : 2.5;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        g.lineTo(cx + Math.cos(a) * 238, cy + Math.sin(a) * 238);
+        g.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      const discGeo = new THREE.CylinderGeometry(2.55, 2.65, 0.06, 48);
+      const topMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.32,
+        metalness: 0.48,
+        emissive: new THREE.Color(0x0c2444).convertSRGBToLinear(),
+        emissiveIntensity: 0.42
+      });
+      const sideMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0x38bdf8).convertSRGBToLinear(),
+        emissive: new THREE.Color(0x0ea5e9).convertSRGBToLinear(),
+        emissiveIntensity: 0.65,
+        metalness: 0.8,
+        roughness: 0.25
+      });
+      this._turntableDisc = new THREE.Mesh(discGeo, [sideMat, topMat, sideMat]);
+      this._turntableDisc.position.set(0, -0.025, 0);
+      this._turntableDisc.receiveShadow = true;
+      this._turntableDisc.visible = false;
+      this.scene.add(this._turntableDisc);
+    }
+
+    setTurntableVisual(enabled, angleRad = 0) {
+      this._ensureTurntableDisc();
+      this._turntableDisc.visible = !!enabled;
+      if (enabled) {
+        this._turntableDisc.rotation.y = angleRad || 0;
+      }
+    }
+
+    // ====== 高空不速之客 3D 发光飞碟（UFO） ======
+    _ensureUfoMesh() {
+      if (this._ufoGroup) return;
+      const THREE = window.THREE;
+      const grp = new THREE.Group();
+      const bodyGeo = new THREE.CylinderGeometry(0.42, 0.72, 0.20, 24);
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0xcbd5e1).convertSRGBToLinear(),
+        metalness: 0.88,
+        roughness: 0.20,
+        emissive: new THREE.Color(0x1e293b).convertSRGBToLinear(),
+        emissiveIntensity: 0.25
+      });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      grp.add(body);
+
+      const domeGeo = new THREE.SphereGeometry(0.36, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+      const domeMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0x38f2ff).convertSRGBToLinear(),
+        emissive: new THREE.Color(0x06b6d4).convertSRGBToLinear(),
+        emissiveIntensity: 0.85,
+        roughness: 0.08,
+        transparent: true,
+        opacity: 0.82
+      });
+      const dome = new THREE.Mesh(domeGeo, domeMat);
+      dome.position.y = 0.06;
+      grp.add(dome);
+
+      const rimGeo = new THREE.TorusGeometry(0.68, 0.032, 8, 28);
+      const rimMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = -0.02;
+      grp.add(rim);
+      this._ufoRimMat = rimMat;
+
+      grp.visible = false;
+      this.scene.add(grp);
+      this._ufoGroup = grp;
+    }
+
+    setUfoTransform(visible, pos = null, rotZ = 0) {
+      this._ensureUfoMesh();
+      this._ufoGroup.visible = !!visible;
+      if (visible && pos) {
+        this._ufoGroup.position.set(pos.x, pos.y, pos.z);
+        this._ufoGroup.rotation.y = this.time * 3.2;
+        this._ufoGroup.rotation.z = rotZ;
+        if (this._ufoRimMat) {
+          this._ufoRimMat.color.setHex(Math.sin(this.time * 18) > 0 ? 0x38f2ff : 0xf43f5e);
+        }
+      }
+    }
+
+    triggerUfoCrashFx(pos) {
+      if (!pos) return;
+      this._emitFx(pos.x, pos.y, pos.z, 22, {
+        color: [1.0, 0.84, 0.32],
+        speed: 3.1,
+        up: 2.2,
+        life: 0.85,
+        grav: 4.5
+      });
+      this._emitFx(pos.x, pos.y + 0.1, pos.z, 12, {
+        color: [0.42, 0.48, 0.56],
+        speed: 1.4,
+        up: 1.5,
+        life: 0.95,
+        grav: -0.4
+      });
+      if (!this._fxInit) this._initFx();
+      this.shakeAmp = Math.max(this.shakeAmp || 0, 0.09);
+    }
+
     // 元素反应粒子特效（淬火锁定白烟 / 超导吸合青蓝电弧 / 超级弹射Q弹彩光）
     spawnReactionFx(kind, pos) {
       if (!pos) return;

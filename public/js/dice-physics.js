@@ -153,6 +153,10 @@
       this.activeWind = null;  // { dir, strength, elapsed, duration }
       this.activeMotor = null; // { entryId, elapsed, duration }
       this.zeroG = null;       // { phase, phaseElapsed, duration, recoverDur, surviveDur, warn08Sent }
+      this.turntableEnabled = false;
+      this.turntableAngle = 0;
+      this.turntableSpeed = 0;
+      this.turntableDir = 1;
       this._idSeq = 1;
     }
 
@@ -173,11 +177,11 @@
         this.world.numInternalPgsIterations = 6;
       }
 
-      // 构建桌面静态刚体（顶面精确位于 y = 0.0）
-      const tableBodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0);
+      // 构建桌面刚体（支持魔鬼转盘模式下的 Kinematic 平滑旋转，顶面精确位于 y = 0.0）
+      const tableBodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -0.5, 0);
       this.tableBody = this.world.createRigidBody(tableBodyDesc);
       const tableColDesc = RAPIER.ColliderDesc.cylinder(0.5, 10.5)
-        .setFriction(0.50)
+        .setFriction(this.turntableEnabled ? 0.68 : 0.50)
         .setRestitution(0.06)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
       if (RAPIER.CoefficientCombineRule) {
@@ -195,6 +199,9 @@
       this.activeWind = null;
       this.activeMotor = null;
       this.zeroG = null;
+      this.turntableAngle = 0;
+      this.turntableSpeed = this.turntableEnabled ? 0.25 : 0;
+      this.turntableDir = 1;
       this.accumulator = 0;
     }
 
@@ -683,6 +690,7 @@
         this._updateThrillDice(this.fixedDt);
         this._updateZeroG(this.fixedDt);
         this._updateMagAlign(this.fixedDt);
+        this._updateTurntable(this.fixedDt);
         this.world.step(this.eventQueue);
         this._drainCollisions();
         this.accumulator -= this.fixedDt;
@@ -1093,6 +1101,45 @@
           }
         }
       }
+    }
+
+    // ====== 魔鬼转盘（Kinematic 旋转底座，角速度 0.25 rad/s，支持每 5 层平滑反向） ======
+    setTurntableEnabled(enabled) {
+      this.turntableEnabled = !!enabled;
+      this.turntableDir = 1;
+      this.turntableSpeed = this.turntableEnabled ? 0.25 : 0;
+      this.turntableAngle = 0;
+      if (this.tableCollider && typeof this.tableCollider.setFriction === 'function') {
+        this.tableCollider.setFriction(this.turntableEnabled ? 0.68 : 0.50);
+      }
+      if (this.tableBody) {
+        this.tableBody.setNextKinematicRotation({ x: 0, y: 0, z: 0, w: 1 });
+      }
+    }
+
+    reverseTurntable() {
+      if (!this.turntableEnabled) return;
+      this.turntableDir = -this.turntableDir;
+    }
+
+    _updateTurntable(dt) {
+      if (!this.turntableEnabled || !this.tableBody) return;
+      const targetSpeed = this.turntableDir * 0.25;
+      // 平滑加减速（约 0.8s 完成平滑换向，严禁突变甩飞）
+      const accel = 0.65 * dt;
+      if (this.turntableSpeed < targetSpeed) {
+        this.turntableSpeed = Math.min(targetSpeed, this.turntableSpeed + accel);
+      } else if (this.turntableSpeed > targetSpeed) {
+        this.turntableSpeed = Math.max(targetSpeed, this.turntableSpeed - accel);
+      }
+      this.turntableAngle += this.turntableSpeed * dt;
+      const halfA = this.turntableAngle * 0.5;
+      this.tableBody.setNextKinematicRotation({
+        x: 0,
+        y: Math.sin(halfA),
+        z: 0,
+        w: Math.cos(halfA)
+      });
     }
 
     // ====== 高空失重（Zero Gravity）奇遇事件 ======

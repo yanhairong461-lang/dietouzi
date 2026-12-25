@@ -895,7 +895,7 @@
       mass: 0.92,
       friction: 0.85,
       frictionCombineRule: 'average',
-      restitution: 0.56,
+      restitution: 0.36,
       restitutionCombineRule: 'average',
       linearDamping: 0.06,
       angularDamping: 0.12,

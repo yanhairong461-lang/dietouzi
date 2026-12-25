@@ -1965,10 +1965,10 @@
     }
   }
 
-  function triggerCollapse(reason) {
+  function triggerCollapse(reason, culpritEntry = null) {
     if (state.phase === 'COLLAPSING' || state.phase === 'GAMEOVER') return;
     const wasAiming = state.phase === 'AIMING';
-    state.culpritId = pickCulpritId();
+    state.culpritId = (culpritEntry && culpritEntry.config && culpritEntry.config.id) || pickCulpritId();
     state.phase = 'COLLAPSING';
     cancelBulletTime();
     clearUfoEvent();
@@ -2178,13 +2178,27 @@
     const entries = physics.diceEntries;
     if (entries.length === 0) return false;
 
+    // 1) 全塔级联巡检：任意非底层骰子触碰桌面、跌出桌面边界(r > 4.95 或 y < -0.25)
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const p = e.body.translation();
+      if (e.index > 0 && e.touchedTable) {
+        triggerCollapse('骰塔崩落 · 触碰桌面', e);
+        return true;
+      }
+      if (Math.hypot(p.x, p.z) > 4.95 || p.y < -0.25) {
+        triggerCollapse('骰塔滑落 · 跌出桌沿', e);
+        return true;
+      }
+    }
     if (physics.didNonBaseTouchTable) {
       triggerCollapse('骰塔崩落 · 触碰桌面');
       return true;
     }
+
+    // 2) 当前下落骰子中心跌破下方真实承接顶面 Y（实时计算所有下方骰子当前顶面，兼容不同尺寸）
     const cur = state.currentDropEntry;
     if (cur && cur.index >= 1) {
-      // 实时计算下方承接骰子的当前顶面高度（兼容沙漏缩水骰/迷你骰缩小后的实时高度，严禁误判）
       let livePrevTopY = 0;
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
@@ -2197,10 +2211,12 @@
       }
       const cy = cur.body.translation().y;
       if (cy < livePrevTopY - 0.04) {
-        triggerCollapse('边缘打滑 · 跌破上层顶面');
+        triggerCollapse('边缘打滑 · 跌破上层顶面', cur);
         return true;
       }
     }
+
+    // 3) 全塔所有已落骰子真实六面体倾角巡检（> 45° 持续 0.5s 判负并锁定真元凶）
     let maxTilt = 0;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
@@ -2210,7 +2226,7 @@
       if (tilt > TILT_LIMIT_DEG) {
         e.tiltOver45Timer += dt;
         if (e.tiltOver45Timer >= TILT_HOLD_FAIL_SEC) {
-          triggerCollapse(`重心失衡 · 倾斜 ${Math.round(tilt)}°`);
+          triggerCollapse(`重心失衡 · 倾斜 ${Math.round(tilt)}°`, e);
           return true;
         }
       } else {
@@ -2461,7 +2477,8 @@
         state.dropElapsed += physDt;
         if (!checkFailureConditions(physDt)) {
           const cur = state.currentDropEntry;
-          if (cur && (cur.hasCollided || state.dropElapsed > 1.25)) {
+          const maxDropWait = (physics && physics.microGravityCur > 0.25) ? 2.6 : 1.6;
+          if (cur && (cur.hasCollided || state.dropElapsed > maxDropWait)) {
             state.phase = 'BREATH_CHECK';
             state.breathElapsed = 0;
             state.breathTotalElapsed = 0;
@@ -2471,8 +2488,13 @@
       } else if (state.phase === 'BREATH_CHECK') {
         state.breathTotalElapsed += physDt;
         if (!checkFailureConditions(physDt)) {
+          const cur = state.currentDropEntry;
           const stats = physics.getAllMotionStats();
-          const stable = stats.maxLin < SETTLE_LIN_VEL && stats.maxAng < SETTLE_ANG_VEL && stats.maxTiltDeg < TILT_LIMIT_DEG;
+          const microMul = (physics && physics.microGravityCur > 0.25) ? 1.25 : 1.0;
+          const linOk = stats.maxLin < SETTLE_LIN_VEL * microMul;
+          const angOk = stats.maxAng < SETTLE_ANG_VEL * microMul;
+          const contacted = !!(cur && cur.hasCollided);
+          const stable = contacted && linOk && angOk && stats.maxTiltDeg < TILT_LIMIT_DEG;
           if (stable) {
             state.breathElapsed += dt;
             if (state.breathElapsed - state.lastBreathPulse >= 0.36) {
@@ -2480,15 +2502,16 @@
               window.DiceAudio.breathTick(state.breathElapsed / BREATH_REQUIRED_SEC);
             }
           } else {
-            state.breathElapsed = Math.max(0, state.breathElapsed - physDt * 0.55);
+            // 中途仍在滑行或剧烈摇晃时快速回退倒计时，严禁“边滑边判过关”
+            state.breathElapsed = Math.max(0, state.breathElapsed - physDt * 1.8);
             state.lastBreathPulse = Math.min(state.lastBreathPulse, state.breathElapsed);
           }
           setBreathUI(true, Math.min(1, state.breathElapsed / BREATH_REQUIRED_SEC), !stable);
 
           if (state.breathElapsed >= BREATH_REQUIRED_SEC) {
             handleRoundPassed();
-          } else if (state.breathTotalElapsed > 4.5) {
-            if (stats.maxTiltDeg >= 25) triggerCollapse('持续摇晃失稳');
+          } else if (state.breathTotalElapsed > 5.0) {
+            if (stats.maxTiltDeg >= 25 || !contacted) triggerCollapse('持续摇晃失稳', cur);
             else handleRoundPassed();
           }
         }

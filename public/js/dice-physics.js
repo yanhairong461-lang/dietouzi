@@ -12,7 +12,7 @@
    */
   const DIE_SIZE = window.DiceConfigRegistry ? window.DiceConfigRegistry.DIE_SIZE : 0.96;
   const DIE_HALF = DIE_SIZE / 2;
-  const FIXED_DT = 1 / 120;
+  const FIXED_DT = 1 / 60;
   const GRAVITY_Y = -9.81;
 
   // 与 Three.js BoxGeometry r128 及【大话骰】FACE_ROTATIONS 完全一致的局部面法线映射
@@ -168,21 +168,21 @@
       this.world = new RAPIER.World({ x: 0.0, y: GRAVITY_Y, z: 0.0 });
       this.eventQueue = new RAPIER.EventQueue(true);
 
-      // 固定时间步长 1/120s & 高精度求解器迭代（24次 + 6次内部PGS），消除 8 层以上底层微抖或穿模炸开
+      // 严格固定步长 1/60s & 稳健求解器迭代（12次 + 4次内部PGS），消除高塔微抖并兼顾移动端性能
       this.world.timestep = this.fixedDt;
       if ('numSolverIterations' in this.world) {
-        this.world.numSolverIterations = 24;
+        this.world.numSolverIterations = 12;
       }
       if ('numInternalPgsIterations' in this.world) {
-        this.world.numInternalPgsIterations = 6;
+        this.world.numInternalPgsIterations = 4;
       }
 
-      // 构建桌面静态刚体（顶面精确位于 y = 0.0）
-      const tableBodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0);
+      // 构建桌面运动学刚体（顶面精确位于 y = 0.0，半径 4.8 与皇家蓝绒布圆桌一致，支持真实摩擦带动旋转）
+      const tableBodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -0.5, 0);
       this.tableBody = this.world.createRigidBody(tableBodyDesc);
-      const tableColDesc = RAPIER.ColliderDesc.cylinder(0.5, 10.5)
-        .setFriction(0.50)
-        .setRestitution(0.06)
+      const tableColDesc = RAPIER.ColliderDesc.cylinder(0.5, 4.8)
+        .setFriction(0.62)
+        .setRestitution(0.05)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
       if (RAPIER.CoefficientCombineRule) {
         tableColDesc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
@@ -250,11 +250,11 @@
 
       const body = this.world.createRigidBody(bodyDesc);
 
-      // 关键：严禁纯直角 Box！使用 roundCuboid 倒角碰撞体，支持巨无霸(1.25x)与迷你(0.72x)等比缩放
-      const scale = cfg.scale || 1.0;
+      // 精确匹配 Three.js 圆角模型：roundCuboid(ih, ih, ih, r) 满足 ih + r === half，杜绝悬空或嵌入
+      const scale = Math.max(0.80, cfg.scale || 1.0);
       const size = DIE_SIZE * scale;
       const half = size * 0.5;
-      const r = Math.max(0.045, Math.min(half * 0.45, (cfg.bevelRadius || 0.165) * scale));
+      const r = Math.max(0.045, Math.min(half * 0.45, (cfg.bevelRadius || 0.175) * scale));
       const ih = half - r;
 
       // 偏心骰使用固定朝向金属侧的质心偏移（+25% 半宽）；其余使用 1%~2% 极微随机质心偏移
@@ -276,12 +276,13 @@
           z: comDir.z * comMag
         };
       }
-      const mass = cfg.mass || 1.0;
+      // 严格约束质比（最重 <= 3.5x 普通骰），防止物理引擎求解失稳压穿底层
+      const mass = Math.max(0.3, Math.min(3.5, cfg.mass || 1.0));
       const inertia = (1 / 6) * mass * size * size;
 
       const colDesc = RAPIER.ColliderDesc.roundCuboid(ih, ih, ih, r)
-        .setFriction(cfg.friction != null ? cfg.friction : 0.45)
-        .setRestitution(cfg.restitution != null ? cfg.restitution : 0.08)
+        .setFriction(Math.max(0.15, Math.min(0.95, cfg.friction != null ? cfg.friction : 0.45)))
+        .setRestitution(Math.max(0.0, Math.min(0.38, cfg.restitution != null ? cfg.restitution : 0.08)))
         .setMassProperties(
           mass,
           comOffset,
@@ -852,12 +853,15 @@
     /**
      * 计算某颗骰子相对于其放置直立轴的倾斜角度（度）
      */
+    // 3D 六面体真实倾角算法：取局部三轴 (X/Y/Z) 与世界 +Y 点积绝对值的最大值，杜绝旋转 90° 误判
     getTiltAngleDeg(entry) {
       if (!entry || !entry.body) return 0;
       const q = entry.body.rotation();
-      const upWorld = rotateVecByQuat(entry.initialUpLocal, q);
-      const dot = Math.max(-1, Math.min(1, upWorld.y));
-      return (Math.acos(dot) * 180) / Math.PI;
+      const lx = rotateVecByQuat({ x: 1, y: 0, z: 0 }, q);
+      const ly = rotateVecByQuat({ x: 0, y: 1, z: 0 }, q);
+      const lz = rotateVecByQuat({ x: 0, y: 0, z: 1 }, q);
+      const maxDot = Math.min(1, Math.max(Math.abs(lx.y), Math.abs(ly.y), Math.abs(lz.y)));
+      return (Math.acos(maxDot) * 180) / Math.PI;
     }
 
     // ====== 5 种高能刺激骰子物理机制 ======
@@ -1425,39 +1429,22 @@
       }
     }
 
-    /* ====== 2. 高空优雅旋转圆桌（极缓平稳匀速，零离心甩飞） ====== */
+    /* ====== 2. 高空优雅旋转圆桌（Rapier KinematicPositionBased 驱动，真实静摩擦力平稳带转） ====== */
     setTableSpin(active, dir = 1) {
       this.tableSpin.active = !!active;
       if (dir === -1 || dir === 1) this.tableSpin.dir = dir;
+      if (this.tableSpin.active) this.wakeUpTower();
     }
 
     _updateTableSpin(dt) {
-      if (!this.tableSpin || !this.tableSpin.active) return;
-      const dTheta = this.tableSpin.speed * this.tableSpin.dir * dt;
-      this.tableSpin.angle += dTheta;
-      const cos = Math.cos(dTheta);
-      const sin = Math.sin(dTheta);
-      const halfA = dTheta * 0.5;
-      const qy = Math.sin(halfA);
-      const qw = Math.cos(halfA);
-
-      for (let i = 0; i < this.diceEntries.length; i++) {
-        const e = this.diceEntries[i];
-        const b = e.body;
-        const p = b.translation();
-        const nx = p.x * cos + p.z * sin;
-        const nz = -p.x * sin + p.z * cos;
-        b.setTranslation({ x: nx, y: p.y, z: nz }, false);
-
-        const q = b.rotation();
-        const rqx = qw * q.x + qy * q.z;
-        const rqy = qw * q.y + qy * q.w;
-        const rqz = qw * q.z - qy * q.x;
-        const rqw = qw * q.w - qy * q.y;
-        b.setRotation({ x: rqx, y: rqy, z: rqz, w: rqw }, false);
-
-        const v = b.linvel();
-        b.setLinvel({ x: v.x * cos + v.z * sin, y: v.y, z: -v.x * sin + v.z * cos }, false);
+      if (!this.tableSpin || !this.tableSpin.active || !this.tableBody) return;
+      const speed = 0.12;
+      this.tableSpin.angle += speed * this.tableSpin.dir * dt;
+      const nextQ = quatFromAxisAngle({ x: 0, y: 1, z: 0 }, this.tableSpin.angle);
+      if (typeof this.tableBody.setNextKinematicRotation === 'function') {
+        this.tableBody.setNextKinematicRotation(nextQ);
+      } else {
+        this.tableBody.setRotation(nextQ, true);
       }
     }
 

@@ -323,7 +323,8 @@
     motionBound: false,
     motionPermRequested: false,
     lastShakeTs: 0,
-    prevAccG: null
+    prevAccG: null,
+    isPausedBackground: false
   };
 
   let scene3d = null;
@@ -1481,7 +1482,7 @@
   }
 
   function updateTurnTimerUI() {
-    if (state.devilModalOpen) return;
+    if (state.devilModalOpen || state.isPausedBackground || document.hidden) return;
     if (state.mode !== 'online' || state.phase !== 'AIMING' || !state.turnDeadlineLocal) return;
     const remainMs = Math.max(0, state.turnDeadlineLocal - Date.now());
     const sec = Math.ceil(remainMs / 1000);
@@ -2122,8 +2123,14 @@
 
   /* ====== 主循环（单机/权威端物理演算，观战端插值纯渲染） ====== */
   function frameLoop(ts) {
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000));
+    const rawDt = Math.max(0.001, (ts - lastFrameTs) / 1000);
+    const dt = Math.min(rawDt, 0.05);
     lastFrameTs = ts;
+
+    if (state.isPausedBackground || document.hidden) {
+      requestAnimationFrame(frameLoop);
+      return;
+    }
 
     updateTurnTimerUI();
 
@@ -3308,6 +3315,25 @@
       }, 220);
 
       lastFrameTs = performance.now();
+      const onAppBg = () => {
+        state.isPausedBackground = true;
+        if (window.DiceAudio) window.DiceAudio.enterBackground();
+      };
+      const onAppFg = () => {
+        if (document.hidden) return;
+        state.isPausedBackground = false;
+        lastFrameTs = performance.now();
+        if (window.DiceAudio) window.DiceAudio.enterForeground();
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) onAppBg();
+        else onAppFg();
+      });
+      window.addEventListener('pagehide', onAppBg);
+      window.addEventListener('blur', onAppBg);
+      window.addEventListener('pageshow', onAppFg);
+      window.addEventListener('focus', onAppFg);
+
       requestAnimationFrame(frameLoop);
     } catch (err) {
       console.error(err);

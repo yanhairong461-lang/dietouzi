@@ -33,6 +33,13 @@
       this._currentVoiceSource = null;
       this._currentVoiceGain = null;
       this._currentHtmlAudio = null;
+      this._bgmAudio = null;
+      this._bgmShouldPlay = false;
+      this.isBackgrounded = false;
+      this.resumeSilenceUntil = 0;
+      this.lastGlobalImpactAt = 0;
+      this.activeSfxCount = 0;
+      this.maxConcurrentSfx = 4;
 
       const onGesture = () => this.unlock();
       ['pointerdown', 'touchstart', 'mousedown', 'click', 'keydown'].forEach((ev) => {
@@ -42,9 +49,101 @@
         this.unlock();
         this.preloadVoices();
       }, false);
+
+      // 前后台生命周期监听：彻底杜绝切后台挂起积压与回前台声音炸响
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) this.enterBackground();
+        else this.enterForeground();
+      });
+      window.addEventListener('pagehide', () => this.enterBackground());
+      window.addEventListener('blur', () => this.enterBackground());
+      window.addEventListener('pageshow', () => {
+        if (!document.hidden) this.enterForeground();
+      });
+      window.addEventListener('focus', () => {
+        if (!document.hidden) this.enterForeground();
+      });
+
       // 提前静默拉取 MP3 字节流（不触发自动播放限制，解锁后秒播）
       if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
         this.preloadVoices();
+      }
+    }
+
+    isAudioBlocked() {
+      if (this.muted || this.isBackgrounded) return true;
+      if (typeof document !== 'undefined' && document.hidden) return true;
+      if (performance.now() < this.resumeSilenceUntil) return true;
+      return false;
+    }
+
+    enterBackground() {
+      if (this.isBackgrounded) return;
+      this.isBackgrounded = true;
+      this.stopCurrentVoice();
+      if (this._bgmAudio && !this._bgmAudio.paused) {
+        try { this._bgmAudio.pause(); } catch (_) {}
+      }
+      if (this.ctx && this.ctx.state === 'running') {
+        try { this.ctx.suspend(); } catch (_) {}
+      }
+      this.pairCooldowns.clear();
+      this.activeSfxCount = 0;
+    }
+
+    enterForeground() {
+      const wasBg = this.isBackgrounded;
+      this.isBackgrounded = false;
+      // 切回前台后开启 300ms 静默保护期，直接丢弃后台期间积压的任何音频/杂音
+      if (wasBg) {
+        this.resumeSilenceUntil = performance.now() + 300;
+      }
+      this.stopCurrentVoice();
+      this.pairCooldowns.clear();
+      this.activeSfxCount = 0;
+      if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
+        try {
+          const p = this.ctx.resume();
+          if (p && typeof p.then === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+      if (this._bgmAudio && this._bgmShouldPlay && !this.muted && this._bgmAudio.paused) {
+        try {
+          const bp = this._bgmAudio.play();
+          if (bp && typeof bp.catch === 'function') bp.catch(() => {});
+        } catch (_) {}
+      }
+    }
+
+    // 严格单例背景音乐管理（若启用 BGM 绝不重复 new Audio 或叠轨）
+    startBgm(url, volume = 0.28) {
+      if (!url || typeof window === 'undefined' || typeof window.Audio !== 'function') return;
+      this._bgmShouldPlay = true;
+      if (!this._bgmAudio) {
+        this._bgmAudio = new window.Audio(url);
+        this._bgmAudio.loop = true;
+        this._bgmAudio.preload = 'auto';
+      } else if (this._bgmAudio.src && !this._bgmAudio.src.endsWith(url)) {
+        try { this._bgmAudio.pause(); } catch (_) {}
+        this._bgmAudio.src = url;
+        this._bgmAudio.currentTime = 0;
+      }
+      this._bgmAudio.volume = Math.max(0, Math.min(1, volume));
+      if (!this.muted && !this.isBackgrounded && this._bgmAudio.paused) {
+        try {
+          const p = this._bgmAudio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+    }
+
+    stopBgm() {
+      this._bgmShouldPlay = false;
+      if (this._bgmAudio) {
+        try {
+          this._bgmAudio.pause();
+          this._bgmAudio.currentTime = 0;
+        } catch (_) {}
       }
     }
 
@@ -61,6 +160,7 @@
     }
 
     ensureReadyCtx() {
+      if (this.isAudioBlocked()) return null;
       const ctx = this.ensureCtx();
       if (!ctx) return null;
       if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
@@ -72,6 +172,7 @@
             }).catch(() => {});
           }
         } catch (_) {}
+        return null;
       } else if (ctx.state === 'running') {
         this.unlocked = true;
       }
@@ -252,9 +353,9 @@
       });
     }
 
-    // 直接按 key 播放女声（如 start / game_over / nice 等，不叠加多余和弦）
+    // 直接按 key 播放女声（严格单通道：播新前必停旧；后台/静默保护期直接丢弃不补播）
     playVoice(key) {
-      if (this.muted || !key) return;
+      if (this.isAudioBlocked() || !key) return;
       const resolved = this._resolveVoiceKey(key);
       const url = this.voiceFiles[resolved];
       if (!url) return;
@@ -507,15 +608,22 @@
       else this.ceramicClink(intensity, delay, pitchMul);
     }
 
-    // 根据碰撞瞬间相对速度与材质音色动态合成碰撞声
+    // 根据碰撞瞬间相对速度与材质音色动态合成碰撞声（90ms 节流 + 最大并发限制，杜绝鬼畜叠音）
     diceImpact(relSpeed = 1.0, options = {}) {
-      if (this.muted || relSpeed < 0.08) return;
-      const pairKey = options.pairKey || 'default';
+      if (this.isAudioBlocked() || relSpeed < 0.08) return;
       const nowMs = performance.now();
+      if (nowMs - this.lastGlobalImpactAt < 88) return;
+      if (this.activeSfxCount >= this.maxConcurrentSfx) return;
+
+      const pairKey = options.pairKey || 'default';
       const last = this.pairCooldowns.get(pairKey) || 0;
-      if (nowMs - last < 28) return;
+      if (nowMs - last < 95) return;
       this.pairCooldowns.set(pairKey, nowMs);
+      this.lastGlobalImpactAt = nowMs;
       if (this.pairCooldowns.size > 128) this.pairCooldowns.clear();
+
+      this.activeSfxCount++;
+      setTimeout(() => { this.activeSfxCount = Math.max(0, this.activeSfxCount - 1); }, 170);
 
       const norm = Math.max(0, Math.min(1, (relSpeed - 0.08) / 4.2));
       const curved = Math.pow(norm, 0.72);
@@ -525,7 +633,7 @@
       const pitch = (options.pitchMul || 1.0) * (0.88 + curved * 0.36);
 
       this._playTimbreImpact(timbre, intensity, 0, pitch);
-      if (relSpeed > 1.35 && timbre !== 'jelly') {
+      if (relSpeed > 1.45 && timbre !== 'jelly') {
         this._playTimbreImpact(timbre, intensity * 0.34, 0.025 + Math.random() * 0.014, pitch * 1.04);
       }
     }
@@ -565,12 +673,19 @@
     }
 
     tableImpact(relSpeed = 1.0, options = {}) {
-      if (this.muted || relSpeed < 0.08) return;
-      const pairKey = options.pairKey || 'table';
+      if (this.isAudioBlocked() || relSpeed < 0.08) return;
       const nowMs = performance.now();
+      if (nowMs - this.lastGlobalImpactAt < 88) return;
+      if (this.activeSfxCount >= this.maxConcurrentSfx) return;
+
+      const pairKey = options.pairKey || 'table';
       const last = this.pairCooldowns.get(pairKey) || 0;
-      if (nowMs - last < 45) return;
+      if (nowMs - last < 95) return;
       this.pairCooldowns.set(pairKey, nowMs);
+      this.lastGlobalImpactAt = nowMs;
+
+      this.activeSfxCount++;
+      setTimeout(() => { this.activeSfxCount = Math.max(0, this.activeSfxCount - 1); }, 170);
 
       const norm = Math.max(0, Math.min(1, (relSpeed - 0.08) / 4.4));
       const curved = Math.pow(norm, 0.75);
